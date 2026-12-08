@@ -49,6 +49,12 @@ History was rewritten with `git filter-repo` and force-pushed to all branches on
 - All commit hashes changed. **Every teammate must delete their local clone and clone again.** Do not `git pull` into an old clone and do not push from one: that would bring the old history and the keys back. Old-to-new hash map: `.git/filter-repo/commit-map` in this clone; a pre-rewrite backup bundle is kept outside the repo by the maintainer.
 - Rotation is still required: GitHub forks and caches may hold the old objects.
 
+## This machine: repo inside iCloud Drive (found 8 Dec 2026)
+The repo lives in `~/Documents`, which syncs to iCloud Drive. With the disk at 99% full, macOS offloaded ~180 repo files (147 under `.git/objects`, plus `server.js`, `package.json` and others) to iCloud. Any read of an offloaded file waits for iCloud (about 60 s per file here), so `git diff`, `git status`, clone and push hung. The uv cache (6.3 GB) and npm cache (3.7 GB) were cleared on request, and the files are being downloaded again. **Recommendation:** move the repo out of `~/Documents` (e.g. `~/dev/Mentalw`), or turn off "Optimize Mac Storage" for iCloud Drive. Keep Python venvs outside iCloud too (the emotion service venv is `~/.venvs/trucare-emotion`).
+
+## Emotion service (Phase 2)
+- Step 2.1: `emotion_service/` FastAPI app, Python 3.11, local RoBERTa go_emotions by default, `EMOTION_PROVIDER=hf` for the hosted API. Verified: "I feel hopeless" returns all 28 labels (sadness 0.664 top); validation 400s; service binds to 127.0.0.1; warm latency ~26 ms (first request ~160 ms after the startup warm-up). The `hf` provider is tested only with a stand-in API (no `HF_TOKEN`). The Docker image was **not built** (Docker daemon not running; the CPU torch 2.15.0 wheel for Python 3.11 was confirmed to exist).
+
 ## Waiting on the team
 - **Firebase web API key** for project `trucare-76365` (and confirm the key is HTTP-referrer restricted). Until then nobody can sign in locally.
 - **Rotate credentials** found in git history: Gemini API key, Hugging Face token, Twilio Account SID / Auth Token / API key, Google OAuth client secret.

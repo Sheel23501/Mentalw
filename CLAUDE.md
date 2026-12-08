@@ -7,7 +7,7 @@ Existing app being upgraded phase by phase. Do not rebuild working features. Fol
 - Backend: `server.js` — Express 5 + Socket.IO 4 on port 4000. Serves `dist/` in production. WebRTC signalling, emotion/AI proxies, Twilio token routes. Every `/api` route and the socket handshake require a Firebase ID token (`server/auth.js`, `requireAuth`/`socketAuth`); clients send `Authorization: Bearer <idToken>` or socket `auth.token`. Rate limits via express-rate-limit; CORS from `ALLOWED_ORIGINS` plus localhost.
 - Firebase 11: Auth (Google, phone OTP), Firestore, Storage. Project `trucare-76365`. Config in `src/config/firebase.js`.
 - AI: Gemini 2.5 Flash, server-side in `server/ai.js` behind `POST /api/ai/chat` and `/api/ai/analyze` (`GEMINI_API_KEY`). `src/services/gemini.js` is a thin client wrapper. Prompts, tips and the RAG dataset (`server/mentalHealthDataset.js`, `server/intents.json`) live on the server.
-- Emotion detection: text only, via `/api/emotion/text` (Hugging Face proxy; becomes the Phase 2 service). Facial and vocal detection were removed in step 1.2.
+- Emotion detection: text only. `emotion_service/` (Python 3.11, FastAPI, RoBERTa go_emotions, port 8001, step 2.1) returns all 28 labels; `/api/emotion/text` in `server.js` still calls Hugging Face directly until step 2.3 makes it a proxy to the service. Facial and vocal detection were removed in step 1.2. Institutions only, never the NGO app.
 
 ## Run
 ```bash
@@ -20,6 +20,8 @@ npm run emulators  # Firebase Auth + Firestore emulators (project demo-trucare; 
 npm run make-admin -- <email>        # give a user role admin (needs service account or emulators)
 npm run backfill-claims [-- --apply] # copy pre-1.6 profile roles into claims (dry run by default)
 npm run test:rules # Firestore rules tests on the emulator (tests/rules.test.js, node:test)
+# emotion service (venv outside iCloud-synced folders, see emotion_service/README.md)
+cd emotion_service && ~/.venvs/trucare-emotion/bin/python app.py   # http://127.0.0.1:8001
 ```
 Env vars go in `.env` / `.env.local` (git-ignored). Template: `.env.example` (step 0.3).
 

@@ -1,0 +1,9 @@
+# TruCare emotion service (Python 3.11). Versions verified in step 2.1.
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+transformers==5.27.0
+# CPU build is enough; the Dockerfile installs it from the PyTorch CPU index (no CUDA)
+torch==2.15.0
+httpx==0.29.0
+pytest==9.2.0
