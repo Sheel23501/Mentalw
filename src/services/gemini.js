@@ -4,6 +4,7 @@ const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY || '';
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent';
 
 import { retrieveRelevantExamples, formatExamplesForPrompt } from './mentalHealthDataset';
+import { PRIMARY_HELPLINE, helplinesMarkdown } from '../config/helplines';
 
 // ============== MENTAL HEALTH TIPS DATABASE (RAG) ==============
 const MENTAL_HEALTH_TIPS = [
@@ -176,9 +177,8 @@ let stressHistory = [];
 const HELPLINE_MESSAGE = `
 
 ❤️ I can feel how much you're hurting right now, and I want you to know you don't have to go through this alone. There are people who really want to help:
-- **988** — Suicide & Crisis Lifeline (call or text, 24/7)
-- **Crisis Text Line** — Text HOME to 741741
-- **International** — findahelpline.com
+${helplinesMarkdown()}
+- **Outside India** — findahelpline.com
 
 You matter. Please reach out to someone you trust tonight.`;
 
@@ -256,7 +256,7 @@ What you NEVER do:
 Crisis situations:
 - If someone mentions self-harm or wanting to die, shift to extra gentle mode
 - Be calm, loving, not panicky
-- Softly mention: "hey, can I ask you something? would you be open to calling 988? they're really good people who'd want to hear you out"
+- Softly mention: "hey, can I ask you something? would you be open to calling ${PRIMARY_HELPLINE.name} on ${PRIMARY_HELPLINE.numbers[0]}? it's free, 24/7, and they're really good people who'd want to hear you out"
 - Never be forceful about it
 
 Response format:
@@ -320,7 +320,7 @@ export const getGeminiResponse = async (messages, options = {}) => {
 ABOUT THIS MESSAGE:
 - They're feeling: ${emotion}
 - Stress level: ${stress_score}/10 ${stress_score >= 7 ? '— they\'re really hurting right now, be extra gentle and caring' : stress_score >= 4 ? '— they need warmth and your full attention' : '— keep it light and friendly'}
-- Risk: ${risk_level}${risk_level === 'CRITICAL' ? ' ⚠️ they might be in crisis — be extremely gentle, mention 988 softly' : ''}
+- Risk: ${risk_level}${risk_level === 'CRITICAL' ? ' ⚠️ they might be in crisis — be extremely gentle, mention ${PRIMARY_HELPLINE.name} (${PRIMARY_HELPLINE.numbers[0]}) softly' : ''}
 - Something that might help them (only if it fits naturally): "${tip}"
 
 For THIS specific response:
@@ -328,7 +328,7 @@ For THIS specific response:
 - Ask them to tell you more — you're curious, you care, you want the full story
 - Make them feel like the most important person right now
 - Pamper them — "you deserve better", "I'm so proud of you for sharing this"
-${stress_score >= 7 ? '- They\'re really struggling. Extra love, extra care, extra gentle.' : ''}${risk_level === 'CRITICAL' ? '\n- Gently ask: "would you be open to calling 988? they\'re really kind people who\'d want to listen"' : ''}
+${stress_score >= 7 ? '- They\'re really struggling. Extra love, extra care, extra gentle.' : ''}${risk_level === 'CRITICAL' ? `\n- Gently ask: "would you be open to calling ${PRIMARY_HELPLINE.name} on ${PRIMARY_HELPLINE.numbers[0]}? it's free and they're really kind people who'd want to listen"` : ''}
 - 4-7 lines, end with a caring follow-up question${examplesBlock}`;
     // Add system prompt as the first user message
     const contents = [

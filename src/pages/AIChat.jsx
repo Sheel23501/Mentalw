@@ -8,10 +8,10 @@ const AIChat = () => {
         {/* Page Header */}
         <div className="mb-12 text-center">
           <h1 className="text-4xl font-semibold text-gray-900 mb-3 tracking-tight" style={{ fontFamily: 'SF Pro Display, Inter, sans-serif' }}>
-            AI Therapist
+            AI Companion
           </h1>
           <p className="mt-2 text-base text-gray-500 font-light max-w-xl mx-auto">
-            Chat with our AI therapist for immediate emotional support and guidance. Available 24/7 whenever you need someone to talk to.
+            Chat with our AI companion for immediate emotional support. It is not a counsellor and not an emergency service. Available 24/7 whenever you need someone to talk to.
           </p>
         </div>
 

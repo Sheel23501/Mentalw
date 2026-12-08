@@ -196,15 +196,15 @@ const AITherapistChat = ({ autoOpen = false }) => {
               <BsRobot className="w-6 h-6 text-white" />
             </div>
             <div>
-              <h2 className="text-xl font-semibold text-gray-900">AI Therapist</h2>
+              <h2 className="text-xl font-semibold text-gray-900">AI Companion</h2>
               <p className="text-sm text-gray-500">24/7 Emotional Support</p>
             </div>
           </div>
         </div>
         
         <p className="text-gray-600 mb-4 text-sm">
-          Chat with our AI therapist for immediate emotional support and guidance. 
-          Available anytime you need someone to talk to.
+          Chat with our AI companion for immediate emotional support. It is not a counsellor
+          and not an emergency service. Available anytime you need someone to talk to.
         </p>
 
         <button
@@ -227,7 +227,7 @@ const AITherapistChat = ({ autoOpen = false }) => {
             <BsRobot className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h3 className="text-lg font-semibold">AI Therapist</h3>
+            <h3 className="text-lg font-semibold">AI Companion</h3>
             <p className="text-xs text-green-100">Online • Always here for you</p>
           </div>
         </div>

@@ -180,13 +180,13 @@ export const EMPATHETIC_CONVERSATIONS = [
     emotion: "Hopeless",
     keywords: ["hopeless", "give up", "no point", "end it", "don't want to be here", "wish I was dead", "suicide", "self-harm", "hurt myself", "kill"],
     userMessage: "I don't see the point in going on anymore. Nothing is going to get better.",
-    idealResponse: "I hear you, and I want you to know that what you're feeling right now — however dark it is — it matters, and so do you. You don't have to face this alone. Please, if you can, reach out to someone you trust tonight. You can also call or text 988 anytime — there are people there who really want to listen. Can you tell me a little more about what's been going on?"
+    idealResponse: "I hear you, and I want you to know that what you're feeling right now — however dark it is — it matters, and so do you. You don't have to face this alone. Please, if you can, reach out to someone you trust tonight. You can also call Tele-MANAS on 14416 anytime, it's free — there are people there who really want to listen. Can you tell me a little more about what's been going on?"
   },
   {
     emotion: "Hopeless",
     keywords: ["tired of living", "burden", "better off without me", "disappear", "can't do this anymore"],
     userMessage: "Everyone would be better off without me. I'm just a burden.",
-    idealResponse: "I know it feels that way right now, but that thought — that you're a burden — it's the pain talking, not the truth. The people in your life would feel your absence more than you can imagine. You matter more than you know. Please talk to someone you trust, or reach out to 988 — they're there 24/7 and they genuinely care. I'm here too. What's been making you feel this way?"
+    idealResponse: "I know it feels that way right now, but that thought — that you're a burden — it's the pain talking, not the truth. The people in your life would feel your absence more than you can imagine. You matter more than you know. Please talk to someone you trust, or call Tele-MANAS on 14416 — they're there 24/7, it's free, and they genuinely care. I'm here too. What's been making you feel this way?"
   },
 
   // ==================== POSITIVE / RECOVERY ====================

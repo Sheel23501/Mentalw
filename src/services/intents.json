@@ -112,18 +112,18 @@
       "tag": "suicide",
       "patterns": ["I want to kill myself", "I want to die", "I'm thinking about suicide", "I don't want to live", "I want to end my life", "I have suicidal thoughts", "I'm thinking about ending it all", "There's no point in living", "I wish I was dead", "I want it all to end"],
       "responses": [
-        "I'm really glad you felt safe enough to share this with me. What you're feeling is serious, and you deserve support right now. Please reach out to the 988 Suicide and Crisis Lifeline by calling or texting 988 — someone is available 24/7 who can help.",
-        "Thank you for telling me. That took real courage. I want you to know that there are people who care about you and want to help. Please call 988 or text HOME to 741741 to reach the Crisis Text Line. You don't have to go through this alone.",
-        "I hear you, and I'm so sorry you're in this much pain. Please know that this moment is temporary, even though it doesn't feel like it. Please reach out to a crisis helpline: call/text 988, or text HOME to 741741. You matter, and people want to help."
+        "I'm really glad you felt safe enough to share this with me. What you're feeling is serious, and you deserve support right now. Please call Tele-MANAS on 14416 (free, 24/7, in many Indian languages) — someone is available right now who can help.",
+        "Thank you for telling me. That took real courage. I want you to know that there are people who care about you and want to help. Please call Tele-MANAS on 14416 or KIRAN on 1800-599-0019 — both are free and open 24/7. You don't have to go through this alone.",
+        "I hear you, and I'm so sorry you're in this much pain. Please know that this moment is temporary, even though it doesn't feel like it. Please reach out to a helpline: Tele-MANAS 14416 or KIRAN 1800-599-0019, both free and 24/7. If you are in immediate danger, call 112. You matter, and people want to help."
       ]
     },
     {
       "tag": "death",
       "patterns": ["I want to die", "I wish I were dead", "I don't want to be alive", "Is there any reason to live?", "What's the point of living", "I want everything to end", "Death seems like relief"],
       "responses": [
-        "I'm hearing a lot of pain in what you're saying, and I take it very seriously. You're not alone in this. Please talk to someone who can help: call or text 988 for the Suicide & Crisis Lifeline, available 24/7.",
-        "Thank you for sharing something so difficult with me. The pain you're feeling is real, but so is the possibility of things getting better. Please reach out to 988 or text HOME to 741741. There are people who truly want to help.",
-        "What you're going through sounds incredibly painful. I'm really glad you're talking about it. Please consider reaching out to a crisis line — 988 is available 24/7 by call or text."
+        "I'm hearing a lot of pain in what you're saying, and I take it very seriously. You're not alone in this. Please talk to someone who can help: call Tele-MANAS on 14416, free and available 24/7.",
+        "Thank you for sharing something so difficult with me. The pain you're feeling is real, but so is the possibility of things getting better. Please reach out to Tele-MANAS on 14416 or KIRAN on 1800-599-0019. There are people who truly want to help.",
+        "What you're going through sounds incredibly painful. I'm really glad you're talking about it. Please consider calling a helpline — Tele-MANAS on 14416 is free and available 24/7."
       ]
     },
     {
