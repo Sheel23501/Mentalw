@@ -18,6 +18,7 @@ import { getFreeThisWeek, bookAppointment, cancelAppointment, rescheduleAppointm
 import SlotPicker from '../components/dashboard/SlotPicker.jsx';
 import SessionReview from '../components/dashboard/SessionReview.jsx';
 import MySafetyPlan from '../components/dashboard/MySafetyPlan.jsx';
+import MoodChart from '../components/dashboard/MoodChart.jsx';
 import NotificationBell from '../components/dashboard/NotificationBell.jsx';
 import { istInstant, toMinutes } from '../utils/availability';
 
@@ -381,6 +382,12 @@ const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading
       {/* Mood Tracker */}
       <div style={{ background: 'white', borderRadius: '20px', padding: '24px', boxShadow: '0 2px 12px rgba(0,0,0,0.06)', border: '1px solid rgba(0,0,0,0.05)', marginBottom: '28px' }}>
         <MoodTracker />
+      </div>
+
+      {/* Step 4.1: 30-day mood chart */}
+      <div style={{ marginBottom: '28px' }}>
+        {/* eslint-disable-next-line react/prop-types */}
+        <MoodChart userId={currentUser?.uid} />
       </div>
 
       {/* My Appointments Section */}

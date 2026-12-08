@@ -16,4 +16,4 @@ export const SAFETY_PLAN_SECTIONS = [
   { key: 'safeEnvironment', label: 'Making my surroundings safer', hint: 'Steps to keep away from means of harm' },
 ];
 
-export const MOOD_LABELS = { 1: 'Angry', 2: 'Sad', 3: 'Neutral', 4: 'Okay', 5: 'Happy' };
+export { MOOD_LABELS } from '../utils/moods.js';

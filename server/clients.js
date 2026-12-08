@@ -11,8 +11,9 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin.js';
 import { BookingError } from './appointments.js';
 import { isActiveAppointment } from './booking.js';
+import { MOOD_SCALE } from '../src/utils/moods.js';
 
-export const MOOD_SCALE = { Happy: 5, Okay: 4, Neutral: 3, Sad: 2, Angry: 1 };
+export { MOOD_SCALE }; // shared with the patient's mood chart (src/utils/moods.js)
 export const SAFETY_PLAN_FIELDS = ['warningSigns', 'copingStrategies', 'reasonsToLive', 'peopleToContact', 'professionalContacts', 'safeEnvironment'];
 const MAX_GOALS = 20;
 const MAX_GOAL_CHARS = 300;
