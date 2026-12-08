@@ -12,6 +12,7 @@ import { scoreChatMessage } from '../services/emotion';
 import CrisisBanner from '../components/dashboard/CrisisBanner.jsx';
 import EmailVerificationBanner from '../components/dashboard/EmailVerificationBanner.jsx';
 import { needsEmailVerification } from '../services/verification';
+import { profileSpecialisations, profileLanguages } from '../config/counsellorProfile';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, onLogout }) => {
@@ -461,7 +462,7 @@ const DoctorsTab = ({ doctors, loading, onStartChat, onScheduleChat, unreadCount
   const [search, setSearch] = useState('');
   const filtered = doctors.filter(d =>
     (d.displayName || d.name || d.email || '').toLowerCase().includes(search.toLowerCase()) ||
-    (d.specialization || '').toLowerCase().includes(search.toLowerCase())
+    profileSpecialisations(d).join(' ').toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -510,8 +511,13 @@ const DoctorsTab = ({ doctors, loading, onStartChat, onScheduleChat, unreadCount
                 {doctor.displayName || doctor.name || doctor.email || 'Unknown Doctor'}
               </h3>
               <p style={{ color: '#4a7c65', fontSize: '12px', fontWeight: 600, textAlign: 'center', marginBottom: '8px' }}>
-                {doctor.specialization || 'Specialist'}
+                {profileSpecialisations(doctor).slice(0, 3).join(' · ') || 'Specialist'}
               </p>
+              {profileLanguages(doctor).length > 0 && (
+                <p style={{ color: '#6b7280', fontSize: '11px', textAlign: 'center', marginBottom: '8px' }}>
+                  🗣 {profileLanguages(doctor).join(', ')}
+                </p>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                 <span style={{ background: '#ecfdf5', color: '#059669', fontSize: '11px', fontWeight: 600, padding: '3px 10px', borderRadius: '999px' }}>
                   {doctor.rating !== undefined && doctor.rating !== null ? doctor.rating : '—'} ★

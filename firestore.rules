@@ -28,6 +28,16 @@ service cloud.firestore {
     // Fields only the server (Admin SDK) or an admin may set on a profile
     function protectedProfileFields() { return ['role', 'approvalStatus', 'roleUpdatedAt']; }
     function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // Step 3.2: structured counsellor profile fields have the right types. Only the keys being
+    // written are checked, so old data in other fields never blocks an update.
+    function profileFieldsOk(keys) {
+      let d = request.resource.data;
+      return (!('specialisations' in keys) || (d.specialisations is list && d.specialisations.size() <= 20))
+        && (!('languages' in keys) || (d.languages is list && d.languages.size() <= 20))
+        && (!('sessionLength' in keys) || (d.sessionLength is int && d.sessionLength >= 15 && d.sessionLength <= 180))
+        && (!('bio' in keys) || (d.bio is string && d.bio.size() <= 2000))
+        && (!('gender' in keys) || d.gender is string);
+    }
     // Emotion-service fields the server adds to a chat message (step 2.4)
     function scoreFields() { return ['emotion', 'emotionScore', 'risk', 'keywords_hit', 'riskReason', 'emotionModel', 'scoredAt']; }
 
@@ -44,8 +54,9 @@ service cloud.firestore {
         || (isDoctor() && resource.data.role == 'patient');
 
       allow create: if isOwner(userId)
-        && !request.resource.data.keys().hasAny(protectedProfileFields());
-      allow update: if (isOwner(userId) && !changedKeys().hasAny(protectedProfileFields()))
+        && !request.resource.data.keys().hasAny(protectedProfileFields())
+        && profileFieldsOk(request.resource.data.keys());
+      allow update: if (isOwner(userId) && !changedKeys().hasAny(protectedProfileFields()) && profileFieldsOk(changedKeys()))
         || (isAdmin() && changedKeys().hasOnly(['approvalStatus', 'updatedAt']));
       allow delete: if false;
 

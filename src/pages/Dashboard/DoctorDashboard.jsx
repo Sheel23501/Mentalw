@@ -17,6 +17,7 @@ import {
 } from '../../services/firestore';
 import SessionNotes from '../../components/dashboard/SessionNotes.jsx';
 import RiskAlerts from '../../components/dashboard/RiskAlerts.jsx';
+import { SPECIALISATIONS, LANGUAGES, GENDERS, SESSION_LENGTHS, DEFAULT_SESSION_LENGTH, MAX_BIO_CHARS, cleanList, profileSpecialisations, profileLanguages, profileBio } from '../../config/counsellorProfile';
 import VideoCallModal from '../../components/dashboard/VideoCallModal.jsx';
 import { analyzeChatSession } from '../../services/gemini.js';
 import { useSocket } from '../../contexts/SocketContext';
@@ -571,19 +572,60 @@ const PatientsTab = ({ patients, loading, unreadCounts, setChatPatient, handleVi
 };
 
 // ─── Profile Tab ──────────────────────────────────────────────────────────────
+const chipStyle = (on) => ({
+  border: `1.5px solid ${on ? '#4a7c65' : '#e5e7eb'}`, background: on ? '#ecfdf5' : '#f9fafb', color: on ? '#2d4a3e' : '#6b7280',
+  borderRadius: '999px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', fontFamily: "'Inter', sans-serif",
+});
+const inputStyle = { width: '100%', border: '1.5px solid #e5e7eb', borderRadius: '12px', padding: '10px 14px', fontSize: '14px', fontFamily: "'Inter', sans-serif", color: '#374151', outline: 'none', background: '#f9fafb', boxSizing: 'border-box' };
+const labelStyle = { display: 'block', color: '#374151', fontWeight: 600, fontSize: '13px', marginBottom: '6px' };
+const readStyle = (empty) => ({ color: empty ? '#9ca3af' : '#1f2937', fontSize: '14px', padding: '10px 14px', background: '#f9fafb', borderRadius: '12px', border: '1px solid #f3f4f6' });
+
+// Multi-select chips with a free-text "add your own" box (step 3.2)
+/* eslint-disable react/prop-types */
+const ChipPicker = ({ options, value, onChange, addPlaceholder }) => {
+  const [custom, setCustom] = useState('');
+  const all = [...options, ...value.filter((v) => !options.some((o) => o.toLowerCase() === v.toLowerCase()))];
+  const toggle = (item) => onChange(value.includes(item) ? value.filter((v) => v !== item) : cleanList([...value, item]));
+  const add = () => { if (custom.trim()) { onChange(cleanList([...value, custom])); setCustom(''); } };
+  return (
+    <div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: addPlaceholder ? '8px' : 0 }}>
+        {all.map((o) => (
+          <button key={o} type="button" onClick={() => toggle(o)} style={chipStyle(value.includes(o))}>{value.includes(o) ? '✓ ' : ''}{o}</button>
+        ))}
+      </div>
+      {addPlaceholder && (
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={addPlaceholder} style={inputStyle}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+          <button type="button" onClick={add} style={{ ...chipStyle(false), borderRadius: '12px', whiteSpace: 'nowrap' }}>Add</button>
+        </div>
+      )}
+    </div>
+  );
+};
+/* eslint-enable react/prop-types */
+
 const ProfileTab = ({ currentUser }) => {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  // Step 3.2: structured fields (specialisations[], languages[], gender, sessionLength, bio)
+  // replace the free-text specialization / about. Availability stays free text until 3.3.
   const [form, setForm] = useState({
     displayName: currentUser?.displayName || '',
-    specialization: '',
+    specialisations: [],
+    languages: [],
+    gender: '',
+    sessionLength: DEFAULT_SESSION_LENGTH,
+    bio: '',
     experience: '',
     availability: '',
-    about: '',
     phone: '',
     clinic: '',
   });
+  const [loaded, setLoaded] = useState(null);
 
   // Load profile from Firestore on mount
   useEffect(() => {
@@ -595,19 +637,23 @@ const ProfileTab = ({ currentUser }) => {
         const snap = await getDoc(doc(db, 'userProfiles', currentUser.uid));
         if (snap.exists()) {
           const data = snap.data();
-          setForm(prev => ({
-            ...prev,
+          const next = {
             displayName: data.displayName || currentUser.displayName || '',
-            specialization: data.specialization || '',
+            specialisations: profileSpecialisations(data),
+            languages: profileLanguages(data),
+            gender: data.gender || '',
+            sessionLength: Number(data.sessionLength) || DEFAULT_SESSION_LENGTH,
+            bio: profileBio(data),
             experience: data.experience || '',
             availability: data.availability || '',
-            about: data.about || '',
             phone: data.phone || '',
             clinic: data.clinic || '',
-          }));
+          };
+          setForm(next);
+          setLoaded(next);
         }
       } catch (e) {
-        // silently fail
+        console.error('Failed to load profile:', e.message);
       }
     };
     loadProfile();
@@ -616,43 +662,82 @@ const ProfileTab = ({ currentUser }) => {
   const handleSave = async () => {
     if (!currentUser?.uid) return;
     setSaving(true);
+    setSaveError('');
     try {
       const { doc, updateDoc } = await import('firebase/firestore');
       const { db } = await import('../../config/firebase');
-      await updateDoc(doc(db, 'userProfiles', currentUser.uid), form);
+      const specialisations = cleanList(form.specialisations);
+      const bio = form.bio.trim().slice(0, MAX_BIO_CHARS);
+      await updateDoc(doc(db, 'userProfiles', currentUser.uid), {
+        displayName: form.displayName.trim(),
+        specialisations,
+        languages: cleanList(form.languages),
+        gender: form.gender,
+        sessionLength: Number(form.sessionLength) || DEFAULT_SESSION_LENGTH,
+        bio,
+        // Copies in the old free-text fields, for screens and records that still read them
+        specialization: specialisations.join(', '),
+        about: bio,
+        experience: form.experience,
+        availability: form.availability,
+        phone: form.phone,
+        clinic: form.clinic,
+        updatedAt: new Date().toISOString(),
+      });
+      setLoaded(form);
       setSaved(true);
       setEditing(false);
       setTimeout(() => setSaved(false), 3000);
     } catch (e) {
       console.error('Failed to save profile:', e);
+      setSaveError('Could not save your profile. Please try again.');
     }
     setSaving(false);
   };
 
+  const set = (key) => (value) => setForm((prev) => ({ ...prev, [key]: value }));
+
   const field = (label, key, placeholder, textarea = false) => (
     <div style={{ marginBottom: '20px' }}>
-      <label style={{ display: 'block', color: '#374151', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>{label}</label>
+      <label style={labelStyle}>{label}</label>
       {editing ? (
         textarea ? (
-          <textarea
-            value={form[key]}
-            onChange={e => setForm(prev => ({ ...prev, [key]: e.target.value }))}
-            placeholder={placeholder}
-            rows={3}
-            style={{ width: '100%', border: '1.5px solid #e5e7eb', borderRadius: '12px', padding: '10px 14px', fontSize: '14px', fontFamily: "'Inter', sans-serif", color: '#374151', outline: 'none', resize: 'vertical', background: '#f9fafb', boxSizing: 'border-box' }}
-          />
+          <textarea value={form[key]} onChange={e => set(key)(e.target.value)} placeholder={placeholder} rows={4}
+            maxLength={MAX_BIO_CHARS} style={{ ...inputStyle, resize: 'vertical' }} />
         ) : (
-          <input
-            value={form[key]}
-            onChange={e => setForm(prev => ({ ...prev, [key]: e.target.value }))}
-            placeholder={placeholder}
-            style={{ width: '100%', border: '1.5px solid #e5e7eb', borderRadius: '12px', padding: '10px 14px', fontSize: '14px', fontFamily: "'Inter', sans-serif", color: '#374151', outline: 'none', background: '#f9fafb', boxSizing: 'border-box' }}
-          />
+          <input value={form[key]} onChange={e => set(key)(e.target.value)} placeholder={placeholder} style={inputStyle} />
         )
       ) : (
-        <p style={{ color: form[key] ? '#1f2937' : '#9ca3af', fontSize: '14px', padding: '10px 14px', background: '#f9fafb', borderRadius: '12px', border: '1px solid #f3f4f6' }}>
-          {form[key] || `—`}
-        </p>
+        <p style={readStyle(!form[key])}>{form[key] || '—'}</p>
+      )}
+    </div>
+  );
+
+  const chips = (label, key, options, addPlaceholder) => (
+    <div style={{ marginBottom: '20px' }}>
+      <label style={labelStyle}>{label}</label>
+      {editing ? (
+        <ChipPicker options={options} value={form[key]} onChange={set(key)} addPlaceholder={addPlaceholder} />
+      ) : form[key].length ? (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          {form[key].map((v) => <span key={v} style={{ ...chipStyle(true), cursor: 'default' }}>{v}</span>)}
+        </div>
+      ) : (
+        <p style={readStyle(true)}>—</p>
+      )}
+    </div>
+  );
+
+  const select = (label, key, options, format = (o) => o) => (
+    <div style={{ marginBottom: '20px' }}>
+      <label style={labelStyle}>{label}</label>
+      {editing ? (
+        <select value={form[key]} onChange={e => set(key)(key === 'sessionLength' ? Number(e.target.value) : e.target.value)} style={inputStyle}>
+          {key === 'gender' && <option value="">Not set</option>}
+          {options.map((o) => <option key={o} value={o}>{format(o)}</option>)}
+        </select>
+      ) : (
+        <p style={readStyle(!form[key])}>{form[key] ? format(form[key]) : '—'}</p>
       )}
     </div>
   );
@@ -671,7 +756,7 @@ const ProfileTab = ({ currentUser }) => {
         <div style={{ position: 'relative', zIndex: 1 }}>
           <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '12px', fontWeight: 600, letterSpacing: '1px', textTransform: 'uppercase', marginBottom: '4px' }}>Psychologist Profile</p>
           <h1 style={{ color: 'white', fontWeight: 800, fontSize: '26px', letterSpacing: '-0.5px', marginBottom: '4px' }}>{form.displayName || 'Doctor'}</h1>
-          <p style={{ color: 'rgba(74,222,128,0.9)', fontSize: '14px', fontWeight: 600 }}>{form.specialization || 'Specialization not set'}</p>
+          <p style={{ color: 'rgba(74,222,128,0.9)', fontSize: '14px', fontWeight: 600 }}>{form.specialisations.length ? form.specialisations.join(' · ') : 'Specialisations not set'}</p>
           <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: '12px', marginTop: '4px' }}>{currentUser?.email}</p>
         </div>
       </div>
@@ -680,11 +765,12 @@ const ProfileTab = ({ currentUser }) => {
       <div style={{ background: 'white', borderRadius: '20px', padding: '28px', boxShadow: '0 2px 12px rgba(0,0,0,0.06)', border: '1px solid rgba(0,0,0,0.05)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px' }}>
           <h2 style={{ color: '#1f2937', fontWeight: 700, fontSize: '18px' }}>Professional Information</h2>
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
             {saved && <span style={{ color: '#059669', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>✅ Saved!</span>}
+            {saveError && <span style={{ color: '#dc2626', fontSize: '13px', fontWeight: 600 }}>{saveError}</span>}
             {editing ? (
               <>
-                <button onClick={() => setEditing(false)}
+                <button onClick={() => { setEditing(false); if (loaded) setForm(loaded); }}
                   style={{ background: '#f3f4f6', color: '#6b7280', border: 'none', borderRadius: '10px', padding: '9px 18px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
                   Cancel
                 </button>
@@ -704,13 +790,16 @@ const ProfileTab = ({ currentUser }) => {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 24px' }}>
           <div>{field('Full Name', 'displayName', 'Dr. John Doe')}</div>
-          <div>{field('Specialization', 'specialization', 'e.g. Clinical Psychology')}</div>
           <div>{field('Years of Experience', 'experience', 'e.g. 8')}</div>
+          <div>{select('Gender', 'gender', GENDERS)}</div>
+          <div>{select('Session Length', 'sessionLength', SESSION_LENGTHS, (m) => `${m} minutes`)}</div>
           <div>{field('Phone Number', 'phone', 'e.g. +91 98765 43210')}</div>
           <div>{field('Clinic / Hospital', 'clinic', 'e.g. MindCare Clinic')}</div>
-          <div>{field('Availability', 'availability', 'e.g. Mon–Fri, 9AM–5PM')}</div>
         </div>
-        {field('About / Bio', 'about', 'Describe your background, approach, and expertise...', true)}
+        {chips('Specialisations', 'specialisations', SPECIALISATIONS, 'Add another specialisation')}
+        {chips('Languages', 'languages', LANGUAGES, 'Add another language')}
+        {field('Availability', 'availability', 'e.g. Mon–Fri, 9AM–5PM')}
+        {field('About / Bio', 'bio', 'Describe your background, approach, and expertise...', true)}
       </div>
     </div>
   );

@@ -227,6 +227,26 @@ describe('booking needs a verified email (step 3.1)', () => {
   });
 });
 
+describe('structured counsellor profile (step 3.2)', () => {
+  test('a counsellor saves specialisations and languages as arrays', async () => {
+    await assertSucceeds(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({
+      specialisations: ['Anxiety', 'Grief and loss'], languages: ['English', 'Hindi'], gender: 'Female', sessionLength: 50, bio: 'Hello',
+      specialization: 'Anxiety, Grief and loss', about: 'Hello',
+    }));
+  });
+  test('wrong types are refused', async () => {
+    await assertFails(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ specialisations: 'Anxiety' }));
+    await assertFails(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ languages: 'Hindi' }));
+    await assertFails(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ sessionLength: '50' }));
+    await assertFails(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ sessionLength: 5 }));
+    await assertFails(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ bio: 'x'.repeat(2001) }));
+  });
+  test('old data in other fields does not block an unrelated update', async () => {
+    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc(`userProfiles/${DOCTOR_B}`).update({ bio: 'x'.repeat(5000), languages: 'Hindi' }));
+    await assertSucceeds(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ phone: '123', updatedAt: 1 }));
+  });
+});
+
 describe('scheduledChats (appointments)', () => {
   test('patient books for themselves only', async () => {
     await assertSucceeds(patientA().collection('scheduledChats').add({ patientId: PATIENT_A, doctorId: DOCTOR_B, status: 'Scheduled' }));
