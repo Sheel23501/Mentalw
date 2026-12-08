@@ -18,12 +18,6 @@ service cloud.firestore {
     function isDoctor() { return role() == 'doctor'; }
     function isAdmin() { return role() == 'admin'; }
     function isOwner(userId) { return signedIn() && uid() == userId; }
-    // Step 3.1: email+password accounts must verify their email before booking
-    // (Google emails are verified already; phone accounts have no email)
-    function verifiedForBooking() {
-      return request.auth.token.get('email_verified', false) == true
-        || request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'password';
-    }
 
     // Fields only the server (Admin SDK) or an admin may set on a profile
     function protectedProfileFields() { return ['role', 'approvalStatus', 'roleUpdatedAt']; }
@@ -85,11 +79,20 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- slot locks (step 3.5) ----------
+    // slotLocks/{doctorId}_{startMs}: one per booked slot, written and read only by the server.
+    match /slotLocks/{lockId} {
+      allow read, write: if false;
+    }
+
     // ---------- appointments ----------
     match /scheduledChats/{appointmentId} {
       allow read: if (signedIn() && (resource.data.patientId == uid() || resource.data.doctorId == uid()))
         || isAdmin();
-      allow create: if signedIn() && request.resource.data.patientId == uid() && verifiedForBooking();
+      // Step 3.5: bookings are made only by the server (POST /api/appointments), which checks
+      // the slot is free, claims it in a transaction and requires a verified email for
+      // email+password accounts (step 3.1). Patients cancel/reschedule through the server too.
+      allow create: if false;
       // The doctor confirms / cancels / completes; nothing else changes
       allow update: if signedIn() && resource.data.doctorId == uid()
         && changedKeys().hasOnly(['status', 'updatedAt']);

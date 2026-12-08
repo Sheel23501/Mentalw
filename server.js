@@ -39,6 +39,7 @@ const { analyzeText, describeEmotionService, EmotionServiceError, MAX_TEXT_CHARS
 const { scoreChatMessage, scoreAiMessage, ScoreError } = await import('./server/scores.js');
 const { adminApisAvailable } = await import('./server/firebaseAdmin.js');
 const booking = await import('./server/booking.js');
+const appointments = await import('./server/appointments.js');
 
 // ============== CORS ==============
 // Allowed browser origins: ALLOWED_ORIGINS (comma-separated, e.g. https://app.example.org)
@@ -649,6 +650,7 @@ httpServer.listen(PORT, () => {
   console.log('  GET /api/twilio/rooms/:roomSid/participants - List room participants');
   console.log('  POST /api/emotion/text - Emotion + risk for one message (proxy to the emotion service)');
   console.log('  GET /api/counsellors/free-this-week - Free sessions per counsellor, next 7 days');
+  console.log('  GET /api/counsellors/:id/slots, POST /api/appointments[/:id/cancel|/:id/reschedule] - Slot booking');
   console.log('  POST /api/auth/register - Set the caller\'s role claim (patient | doctor)');
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
@@ -735,6 +737,66 @@ app.get('/api/counsellors/free-this-week', async (req, res) => {
   } catch (err) {
     console.error('free-this-week failed:', err?.message || err);
     return res.status(500).json({ success: false, error: 'Could not load availability' });
+  }
+});
+
+/**
+ * Slot booking (step 3.5). Bookings go through the server only (firestore.rules refuse client
+ * creates); a transaction on slotLocks/{doctorId}_{startMs} makes double booking impossible.
+ *   GET  /api/counsellors/:doctorId/slots?days=14  -> { slots: [{ start, end, date, time }], sessionLength, hasAvailability }
+ *   POST /api/appointments                         { doctorId, start, reason? } -> { appointment }
+ *   POST /api/appointments/:id/cancel              (patient, > 12 h before)
+ *   POST /api/appointments/:id/reschedule          { start } (patient, > 12 h before)
+ * Errors: { code } 400 INVALID_REQUEST, 403 NOT_PATIENT | EMAIL_NOT_VERIFIED, 404 NOT_FOUND |
+ * DOCTOR_NOT_FOUND, 409 SLOT_TAKEN | SLOT_UNAVAILABLE | TOO_LATE | NOT_CHANGEABLE.
+ */
+const sendBookingError = (res, err, what) => {
+  if (err instanceof appointments.BookingError) return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+  console.error(`${what} failed:`, err?.message || err);
+  return res.status(500).json({ success: false, error: `${what} failed. Please try again.` });
+};
+
+app.get('/api/counsellors/:doctorId/slots', async (req, res) => {
+  if (!requireAdminApis(res)) return;
+  if (!isDocId(req.params.doctorId)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Bad counsellor id' });
+  try {
+    const result = await appointments.listSlots(req.params.doctorId, Number(req.query.days) || 14);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    return sendBookingError(res, err, 'Loading slots');
+  }
+});
+
+app.post('/api/appointments', async (req, res) => {
+  if (!requireAdminApis(res)) return;
+  const { doctorId, start, reason } = req.body || {};
+  if (!isDocId(doctorId) || typeof start !== 'string') return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'doctorId and start are required' });
+  try {
+    const appointment = await appointments.bookSlot(req.user, { doctorId, start, reason });
+    return res.status(201).json({ success: true, appointment });
+  } catch (err) {
+    return sendBookingError(res, err, 'Booking');
+  }
+});
+
+app.post('/api/appointments/:id/cancel', async (req, res) => {
+  if (!requireAdminApis(res)) return;
+  if (!isDocId(req.params.id)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Bad appointment id' });
+  try {
+    return res.json({ success: true, appointment: await appointments.cancelAppointment(req.user, req.params.id) });
+  } catch (err) {
+    return sendBookingError(res, err, 'Cancelling');
+  }
+});
+
+app.post('/api/appointments/:id/reschedule', async (req, res) => {
+  if (!requireAdminApis(res)) return;
+  const { start } = req.body || {};
+  if (!isDocId(req.params.id) || typeof start !== 'string') return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'start is required' });
+  try {
+    return res.json({ success: true, appointment: await appointments.rescheduleAppointment(req.user, req.params.id, start) });
+  } catch (err) {
+    return sendBookingError(res, err, 'Rescheduling');
   }
 });
 

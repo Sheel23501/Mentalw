@@ -215,15 +215,22 @@ describe('risk alerts (step 2.5)', () => {
   });
 });
 
-describe('booking needs a verified email (step 3.1)', () => {
+describe('bookings only through the server (steps 3.1, 3.5)', () => {
   const appt = { patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'Scheduled' };
-  test('an email+password account cannot book until its email is verified', async () => {
+  test('no client creates an appointment directly, verified or not', async () => {
     await assertFails(withToken(PATIENT_A, { role: 'patient', email_verified: false, firebase: { sign_in_provider: 'password' } }).collection('scheduledChats').add(appt));
-    await assertSucceeds(withToken(PATIENT_A, { role: 'patient', email_verified: true, firebase: { sign_in_provider: 'password' } }).collection('scheduledChats').add(appt));
+    await assertFails(withToken(PATIENT_A, { role: 'patient', email_verified: true, firebase: { sign_in_provider: 'password' } }).collection('scheduledChats').add(appt));
+    await assertFails(withToken(PATIENT_A, { role: 'patient', email_verified: true, firebase: { sign_in_provider: 'google.com' } }).collection('scheduledChats').add(appt));
+    await assertFails(doctorA().collection('scheduledChats').add(appt));
   });
-  test('Google and phone accounts book as before', async () => {
-    await assertSucceeds(withToken(PATIENT_A, { role: 'patient', email_verified: true, firebase: { sign_in_provider: 'google.com' } }).collection('scheduledChats').add(appt));
-    await assertSucceeds(withToken(PATIENT_A, { role: 'patient', firebase: { sign_in_provider: 'phone' } }).collection('scheduledChats').add(appt));
+  test('a patient cannot cancel or move a booking directly (the server applies the 12-hour rule)', async () => {
+    await assertFails(patientA().doc(`scheduledChats/${APPT}`).update({ status: 'Cancelled' }));
+    await assertFails(patientA().doc(`scheduledChats/${APPT}`).update({ date: '2026-12-11' }));
+  });
+  test('slot locks are server-only', async () => {
+    await assertFails(patientA().doc(`slotLocks/${DOCTOR_A}_1`).get());
+    await assertFails(patientA().doc(`slotLocks/${DOCTOR_A}_1`).set({ appointmentId: 'x' }));
+    await assertFails(admin().doc(`slotLocks/${DOCTOR_A}_1`).get());
   });
 });
 
@@ -266,8 +273,8 @@ describe('counsellor availability (step 3.3)', () => {
 });
 
 describe('scheduledChats (appointments)', () => {
-  test('patient books for themselves only', async () => {
-    await assertSucceeds(patientA().collection('scheduledChats').add({ patientId: PATIENT_A, doctorId: DOCTOR_B, status: 'Scheduled' }));
+  test('clients cannot book directly, for themselves or others (server only since 3.5)', async () => {
+    await assertFails(patientA().collection('scheduledChats').add({ patientId: PATIENT_A, doctorId: DOCTOR_B, status: 'Scheduled' }));
     await assertFails(patientA().collection('scheduledChats').add({ patientId: PATIENT_B, doctorId: DOCTOR_B, status: 'Scheduled' }));
   });
 

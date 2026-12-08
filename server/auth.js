@@ -20,6 +20,10 @@ const userFromDecoded = (decoded) => ({
   uid: decoded.uid,
   email: decoded.email || null,
   name: decoded.name || null,
+  // Step 3.5: booking checks the role claim and, for password accounts, a verified email
+  role: decoded.role || null,
+  emailVerified: decoded.email_verified === true,
+  signInProvider: decoded.firebase?.sign_in_provider || null,
 });
 
 const authFailure = (err) => {

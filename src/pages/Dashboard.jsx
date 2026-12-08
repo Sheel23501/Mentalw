@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { FaComments, FaCalendarAlt, FaStar, FaVideo, FaClock, FaCheckCircle, FaTimesCircle, FaTh, FaUserMd, FaClipboardList, FaUser, FaSignOutAlt, FaEdit, FaSave, FaRobot } from 'react-icons/fa';
 import { BsInfoCircle } from 'react-icons/bs';
-import { getAllDoctors, scheduleChat, createOrGetChat, sendMessageToChat, listenForChatMessages, listenForChatDocChanges, resetUnreadCount, getChatDocument, getScheduledAppointmentsForPatient, getUserProfile, updateUserProfile } from '../services/firestore';
+import { getAllDoctors, createOrGetChat, sendMessageToChat, listenForChatMessages, listenForChatDocChanges, resetUnreadCount, getChatDocument, getScheduledAppointmentsForPatient, getUserProfile, updateUserProfile } from '../services/firestore';
 import MoodTracker from '../components/dashboard/MoodTracker.jsx';
 import VideoCallModal from '../components/dashboard/VideoCallModal.jsx';
 import AITherapistChat from '../components/dashboard/AITherapistChat.jsx';
@@ -14,7 +14,9 @@ import EmailVerificationBanner from '../components/dashboard/EmailVerificationBa
 import { needsEmailVerification } from '../services/verification';
 import { profileSpecialisations, profileLanguages, SPECIALISATIONS, LANGUAGES, GENDERS } from '../config/counsellorProfile';
 import { filterCounsellors, optionsFrom, activeFilterCount, EMPTY_FILTERS } from '../utils/counsellorFilters';
-import { getFreeThisWeek } from '../services/booking';
+import { getFreeThisWeek, bookAppointment, cancelAppointment, rescheduleAppointment, CHANGE_CUTOFF_HOURS } from '../services/booking';
+import SlotPicker from '../components/dashboard/SlotPicker.jsx';
+import { istInstant, toMinutes } from '../utils/availability';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, onLogout }) => {
@@ -145,7 +147,11 @@ const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, on
 };
 
 // ─── Overview Tab ─────────────────────────────────────────────────────────────
-const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading, onStartChat, onScheduleChat, setActiveTab }) => {
+// Exact start of an appointment: `start` (since 3.5) or the IST date + time of older ones
+const appointmentStartMs = (a) => (a.start ? Date.parse(a.start) : istInstant(a.date || '1970-01-01', toMinutes(a.time || '00:00')).getTime());
+
+// eslint-disable-next-line react/prop-types
+const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading, onStartChat, onScheduleChat, setActiveTab, onCancelAppointment, onRescheduleAppointment, appointmentNotice }) => {
   // Find next upcoming appointment
   const upcomingAppointment = myAppointments
     .filter(a => {
@@ -384,6 +390,13 @@ const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading
             {myAppointments.length} total
           </span>
         </div>
+        {appointmentNotice && (
+          // eslint-disable-next-line react/prop-types
+          <p role="status" style={{ background: appointmentNotice.ok ? '#f0fdf4' : '#fef2f2', color: appointmentNotice.ok ? '#15803d' : '#dc2626', border: `1px solid ${appointmentNotice.ok ? '#bbf7d0' : '#fecaca'}`, borderRadius: '12px', padding: '10px 14px', fontSize: '13px', fontWeight: 600, marginBottom: '12px' }}>
+            {/* eslint-disable-next-line react/prop-types */}
+            {appointmentNotice.text}
+          </p>
+        )}
 
         {appointmentsLoading ? (
           <div style={{ background: 'white', borderRadius: '16px', padding: '48px', textAlign: 'center' }}>
@@ -448,6 +461,25 @@ const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading
                       <p style={{ color: '#6b7280', fontSize: '12px', marginTop: '10px', background: '#f9fafb', borderRadius: '8px', padding: '8px 12px', lineHeight: '1.4' }}>
                         📝 {appt.reason}
                       </p>
+                    )}
+                    {/* Step 3.5: cancel / reschedule up to 12 hours before */}
+                    {(appt.status === 'Scheduled' || appt.status === 'Confirmed') && appointmentStartMs(appt) > Date.now() && (
+                      appointmentStartMs(appt) - Date.now() > CHANGE_CUTOFF_HOURS * 3600000 ? (
+                        <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                          <button type="button" onClick={() => onRescheduleAppointment(appt)} data-appt={appt.id}
+                            style={{ flex: 1, background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '7px 0', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}>
+                            Reschedule
+                          </button>
+                          <button type="button" onClick={() => onCancelAppointment(appt)} data-appt={appt.id}
+                            style={{ flex: 1, background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: '10px', padding: '7px 0', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}>
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <p style={{ color: '#9ca3af', fontSize: '11px', marginTop: '10px' }}>
+                          Less than {CHANGE_CUTOFF_HOURS} hours to go: to change this session, message your counsellor.
+                        </p>
+                      )
                     )}
                   </div>
                 );
@@ -772,8 +804,11 @@ const Dashboard = () => {
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [showChatModal, setShowChatModal] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
-  const [scheduleDate, setScheduleDate] = useState('');
-  const [scheduleTime, setScheduleTime] = useState('');
+  // Step 3.5: slot booking (replaces free date/time inputs); rescheduleAppt set = modal reschedules it
+  const [selectedSlot, setSelectedSlot] = useState(null);
+  const [slotsRefresh, setSlotsRefresh] = useState(0);
+  const [rescheduleAppt, setRescheduleAppt] = useState(null);
+  const [appointmentNotice, setAppointmentNotice] = useState(null);
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleSuccess, setScheduleSuccess] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
@@ -881,8 +916,73 @@ const Dashboard = () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+    setRescheduleAppt(null);
+    setSelectedSlot(null);
+    setScheduleSuccess(false);
+    setScheduleError('');
     setSelectedDoctor(doctor);
     setShowScheduleModal(true);
+  };
+
+  const refreshMyAppointments = async () => {
+    try {
+      setMyAppointments(await getScheduledAppointmentsForPatient(currentUser.uid));
+    } catch (err) {
+      console.error('Could not reload appointments:', err.message);
+    }
+  };
+
+  const handleCancelAppointment = async (appt) => {
+    if (!window.confirm(`Cancel your session with ${appt.doctorName || 'your counsellor'} on ${appt.date} at ${appt.time}?`)) return;
+    setAppointmentNotice(null);
+    try {
+      await cancelAppointment(appt.id);
+      setAppointmentNotice({ ok: true, text: 'Appointment cancelled. The time is free for others again.' });
+      await refreshMyAppointments();
+    } catch (err) {
+      setAppointmentNotice({ ok: false, text: err.message });
+    }
+  };
+
+  const handleRescheduleAppointment = (appt) => {
+    if (needsEmailVerification()) {
+      setMustVerifyEmail(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const doctor = doctors.find((d) => d.id === appt.doctorId) || { id: appt.doctorId, displayName: appt.doctorName, photoURL: appt.doctorPhoto, specialization: appt.doctorSpecialization };
+    setRescheduleAppt(appt);
+    setSelectedSlot(null);
+    setScheduleSuccess(false);
+    setScheduleError('');
+    setSelectedDoctor(doctor);
+    setShowScheduleModal(true);
+  };
+
+  const SLOT_ERRORS = new Set(['SLOT_TAKEN', 'SLOT_UNAVAILABLE']);
+  const handleConfirmSlot = async (e) => {
+    e.preventDefault();
+    if (!selectedSlot) return setScheduleError('Please pick a time.');
+    setScheduleLoading(true);
+    setScheduleError('');
+    setScheduleSuccess(false);
+    try {
+      if (rescheduleAppt) await rescheduleAppointment(rescheduleAppt.id, selectedSlot);
+      else await bookAppointment(selectedDoctor.id, selectedSlot, scheduleReason);
+      setScheduleSuccess(true);
+      setScheduleReason('');
+      setSelectedSlot(null);
+      setRescheduleAppt(null);
+      setSlotsRefresh((n) => n + 1);
+      await refreshMyAppointments();
+    } catch (err) {
+      setScheduleError(err.message || 'Failed to book. Please try again.');
+      if (SLOT_ERRORS.has(err.code)) {
+        setSelectedSlot(null);
+        setSlotsRefresh((n) => n + 1); // show what is still free
+      }
+    }
+    setScheduleLoading(false);
   };
 
   const handleLogout = async () => {
@@ -1079,6 +1179,9 @@ const Dashboard = () => {
               onStartChat={handleStartChat}
               onScheduleChat={handleScheduleChat}
               setActiveTab={setActiveTab}
+              onCancelAppointment={handleCancelAppointment}
+              onRescheduleAppointment={handleRescheduleAppointment}
+              appointmentNotice={appointmentNotice}
             />
           )}
           {activeTab === 'doctors' && (
@@ -1228,106 +1331,59 @@ const Dashboard = () => {
                     className="w-12 h-12 rounded-xl object-cover ring-2 ring-white/30"
                   />
                   <div>
-                    <h3 className="text-lg font-bold text-white">Book Appointment</h3>
+                    <h3 className="text-lg font-bold text-white">{rescheduleAppt ? 'Reschedule Appointment' : 'Book Appointment'}</h3>
                     <p className="text-sm text-primary-100">
-                      with {selectedDoctor.displayName || selectedDoctor.name || selectedDoctor.email || 'Doctor'} · {selectedDoctor.specialization || 'Specialist'}
+                      with {selectedDoctor.displayName || selectedDoctor.name || selectedDoctor.email || 'Doctor'} · {profileSpecialisations(selectedDoctor).join(', ') || 'Specialist'}
                     </p>
                   </div>
                 </div>
                 <button
-                  onClick={() => { setShowScheduleModal(false); setScheduleSuccess(false); setScheduleError(''); }}
+                  onClick={() => { setShowScheduleModal(false); setScheduleSuccess(false); setScheduleError(''); setRescheduleAppt(null); setSelectedSlot(null); }}
                   className="text-white/70 hover:text-white transition-colors text-2xl font-bold"
                 >
                   &times;
                 </button>
               </div>
             </div>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setScheduleLoading(true);
-                setScheduleError('');
-                setScheduleSuccess(false);
-                try {
-                  const appointmentData = {
-                    doctorId: selectedDoctor.id,
-                    doctorName: selectedDoctor.displayName || selectedDoctor.name || selectedDoctor.email || 'Unknown Doctor',
-                    doctorPhoto: selectedDoctor.photoURL || selectedDoctor.image || '',
-                    doctorSpecialization: selectedDoctor.specialization || '',
-                    patientId: currentUser.uid,
-                    patientName: currentUser.displayName || currentUser.email || 'Unknown Patient',
-                    patientEmail: currentUser.email || '',
-                    patientImage: currentUser.photoURL || '',
-                    patientPhotoURL: currentUser.photoURL || '',
-                    date: scheduleDate,
-                    time: scheduleTime,
-                    reason: scheduleReason,
-                    status: 'Scheduled',
-                    createdAt: new Date().toISOString(),
-                  };
-                  await scheduleChat(appointmentData);
-                  setScheduleSuccess(true);
-                  setScheduleDate('');
-                  setScheduleTime('');
-                  setScheduleReason('');
-                  const appts = await getScheduledAppointmentsForPatient(currentUser.uid);
-                  setMyAppointments(appts);
-                } catch (err) {
-                  setScheduleError('Failed to schedule appointment. Please try again.');
-                }
-                setScheduleLoading(false);
-              }}
-              className="p-6 space-y-5"
-            >
+            <form onSubmit={handleConfirmSlot} className="p-6 space-y-5">
               {scheduleSuccess && (
                 <div className="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl px-4 py-3">
                   <FaCheckCircle className="text-green-500 flex-shrink-0" />
                   <div>
                     <p className="text-green-800 font-semibold text-sm">Appointment Scheduled!</p>
-                    <p className="text-green-600 text-xs">Your doctor will be notified.</p>
+                    <p className="text-green-600 text-xs">Your doctor will be notified. You can cancel or reschedule up to {CHANGE_CUTOFF_HOURS} hours before.</p>
                   </div>
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-4">
+              {rescheduleAppt && (
+                <p className="text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
+                  Moving your session on {rescheduleAppt.date} at {rescheduleAppt.time}. Pick a new time:
+                </p>
+              )}
+              <SlotPicker doctorId={selectedDoctor.id} value={selectedSlot} onChange={setSelectedSlot} refreshKey={slotsRefresh} />
+              {!rescheduleAppt && (
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">📅 Date</label>
-                  <input
-                    type="date" required value={scheduleDate}
-                    min={new Date().toISOString().split('T')[0]}
-                    onChange={e => setScheduleDate(e.target.value)}
-                    className="w-full border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-400 focus:border-transparent text-sm bg-gray-50 transition-all"
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">📝 Reason <span className="text-gray-400 font-normal">(optional)</span></label>
+                  <textarea
+                    value={scheduleReason} onChange={e => setScheduleReason(e.target.value)}
+                    placeholder="Brief description of what you'd like to discuss..."
+                    rows={3} maxLength={500}
+                    className="w-full border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-400 focus:border-transparent text-sm bg-gray-50 resize-none transition-all"
                   />
                 </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">🕐 Time</label>
-                  <input
-                    type="time" required value={scheduleTime}
-                    onChange={e => setScheduleTime(e.target.value)}
-                    className="w-full border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-400 focus:border-transparent text-sm bg-gray-50 transition-all"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">📝 Reason <span className="text-gray-400 font-normal">(optional)</span></label>
-                <textarea
-                  value={scheduleReason} onChange={e => setScheduleReason(e.target.value)}
-                  placeholder="Brief description of what you'd like to discuss..."
-                  rows={3}
-                  className="w-full border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-400 focus:border-transparent text-sm bg-gray-50 resize-none transition-all"
-                />
-              </div>
+              )}
               {scheduleError && (
-                <div className="flex items-center gap-2 text-red-600 text-sm bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+                <div role="alert" className="flex items-center gap-2 text-red-600 text-sm bg-red-50 border border-red-200 rounded-xl px-4 py-3">
                   <FaTimesCircle className="flex-shrink-0" /> {scheduleError}
                 </div>
               )}
               <button
                 type="submit"
                 className="w-full bg-primary-600 text-white py-3 rounded-xl font-semibold hover:bg-primary-700 transition-all shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                disabled={scheduleLoading}
+                disabled={scheduleLoading || !selectedSlot}
               >
                 <FaCalendarAlt className="text-sm" />
-                {scheduleLoading ? 'Scheduling...' : 'Confirm Appointment'}
+                {scheduleLoading ? (rescheduleAppt ? 'Rescheduling...' : 'Booking...') : rescheduleAppt ? 'Confirm New Time' : 'Confirm Appointment'}
               </button>
             </form>
           </div>
