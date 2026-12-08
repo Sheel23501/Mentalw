@@ -256,8 +256,23 @@ service cloud.firestore {
 
     // ---------- per-user subcollections under users/ ----------
     match /users/{userId} {
+      // PHQ-9 / GAD-7 results (step 4.5), written by Screeners.jsx, charted in the Insights tab.
+      // Owner-only. Results are not edited once saved; the owner may delete one.
       match /testResults/{resultId} {
-        allow read, write: if isOwner(userId);
+        function screenerOk() {
+          let d = request.resource.data;
+          let n = d.testType == 'PHQ-9' ? 9 : 7;
+          return d.keys().hasOnly(['testType', 'answers', 'score', 'severity', 'timestamp'])
+            && d.keys().hasAll(['testType', 'answers', 'score', 'timestamp'])
+            && d.testType in ['PHQ-9', 'GAD-7']
+            && d.answers is list && d.answers.size() == n
+            && d.score is int && d.score >= 0 && d.score <= n * 3
+            && (!('severity' in d) || (d.severity is string && d.severity.size() <= 40))
+            && d.timestamp is timestamp;
+        }
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && screenerOk();
+        allow update: if false;
       }
       // Session notes: only the doctor whose id is in the path
       match /patients/{patientId}/notes/{sessionId} {

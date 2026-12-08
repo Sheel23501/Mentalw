@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { FaComments, FaCalendarAlt, FaStar, FaVideo, FaClock, FaCheckCircle, FaTimesCircle, FaTh, FaUserMd, FaClipboardList, FaUser, FaSignOutAlt, FaEdit, FaSave, FaRobot, FaBook, FaSpa, FaShieldAlt } from 'react-icons/fa';
+import { FaComments, FaCalendarAlt, FaStar, FaVideo, FaClock, FaCheckCircle, FaTimesCircle, FaTh, FaUserMd, FaClipboardList, FaUser, FaSignOutAlt, FaEdit, FaSave, FaRobot, FaBook, FaSpa, FaShieldAlt, FaChartLine } from 'react-icons/fa';
 import { BsInfoCircle } from 'react-icons/bs';
 import { getAllDoctors, createOrGetChat, sendMessageToChat, listenForChatMessages, listenForChatDocChanges, resetUnreadCount, getChatDocument, getScheduledAppointmentsForPatient, getUserProfile, updateUserProfile } from '../services/firestore';
 import MoodTracker from '../components/dashboard/MoodTracker.jsx';
@@ -22,6 +22,8 @@ import MoodChart from '../components/dashboard/MoodChart.jsx';
 import JournalTab from '../components/dashboard/JournalTab.jsx';
 import SelfHelpTab from '../components/dashboard/SelfHelpTab.jsx';
 import SafetyPlanTab from '../components/dashboard/SafetyPlanTab.jsx';
+import InsightsTab from '../components/dashboard/InsightsTab.jsx';
+import Screeners from '../components/dashboard/Screeners.jsx';
 import NotificationBell from '../components/dashboard/NotificationBell.jsx';
 import { istInstant, toMinutes } from '../utils/availability';
 
@@ -31,6 +33,7 @@ const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, on
     { id: 'overview', label: 'Overview', icon: <FaTh /> },
     { id: 'doctors', label: 'Available Doctors', icon: <FaUserMd /> },
     { id: 'tests', label: 'Tests', icon: <FaClipboardList /> },
+    { id: 'insights', label: 'Insights', icon: <FaChartLine /> },
     { id: 'journal', label: 'Journal', icon: <FaBook /> },
     { id: 'self-help', label: 'Self-help', icon: <FaSpa /> },
     { id: 'safety-plan', label: 'Safety plan', icon: <FaShieldAlt /> },
@@ -1166,6 +1169,7 @@ const Dashboard = () => {
     overview: { subtitle: 'Patient Dashboard', title: <>Welcome back, <span style={{ color: '#86efac' }}>{currentUser?.displayName?.split(' ')[0] || 'Patient'}</span></>, desc: "Here's your wellness overview for today." },
     doctors: { subtitle: 'Care Team', title: 'Available Doctors', desc: 'Connect with our mental health professionals.' },
     tests: { subtitle: 'Assessments', title: 'Mental Health Tests', desc: 'Take assessments to track your mental wellbeing.' },
+    insights: { subtitle: 'Your progress', title: 'Wellness Insights', desc: 'Your mood, check-in scores and journalling over time.' },
     journal: { subtitle: 'Between sessions', title: 'My Journal', desc: 'Write down your thoughts. Private unless you share an entry with your counsellor.' },
     'self-help': { subtitle: 'Between sessions', title: 'Self-help Library', desc: 'Breathing, grounding and short reads for difficult moments.' },
     'safety-plan': { subtitle: 'Between sessions', title: 'My Safety Plan', desc: 'Your steps for getting through a crisis. Private unless you share it.' },
@@ -1238,8 +1242,12 @@ const Dashboard = () => {
             />
           )}
           {activeTab === 'tests' && (
-            <MentalHealthTest />
+            <>
+              <Screeners userId={currentUser?.uid} onOpenInsights={() => setActiveTab('insights')} />
+              <MentalHealthTest />
+            </>
           )}
+          {activeTab === 'insights' && <InsightsTab userId={currentUser?.uid} onOpenTab={setActiveTab} />}
           {activeTab === 'self-help' && <SelfHelpTab />}
           {activeTab === 'safety-plan' && <SafetyPlanTab userId={currentUser?.uid} counsellors={myCounsellors} />}
           {activeTab === 'journal' && (

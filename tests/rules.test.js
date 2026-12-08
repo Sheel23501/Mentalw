@@ -360,6 +360,34 @@ describe("patient's own safety plan (step 4.4)", () => {
   });
 });
 
+describe('PHQ-9 / GAD-7 results (step 4.5)', () => {
+  const col = (uid) => `users/${uid}/testResults`;
+  const ts = new Date('2026-12-08T10:00:00Z');
+  const phq = { testType: 'PHQ-9', answers: [1, 1, 2, 0, 0, 1, 0, 0, 0], score: 5, severity: 'Mild', timestamp: ts };
+  test('the patient saves PHQ-9 and GAD-7 results and reads them back', async () => {
+    await assertSucceeds(patientA().collection(col(PATIENT_A)).add(phq));
+    await assertSucceeds(patientA().collection(col(PATIENT_A)).add({ testType: 'GAD-7', answers: [3, 3, 3, 3, 3, 3, 3], score: 21, severity: 'Severe', timestamp: ts }));
+    await assertSucceeds(patientA().collection(col(PATIENT_A)).orderBy('timestamp').get());
+  });
+  test('malformed results are refused', async () => {
+    const add = (d) => patientA().collection(col(PATIENT_A)).add(d);
+    await assertFails(add({ ...phq, testType: 'BDI' }));
+    await assertFails(add({ ...phq, answers: [1, 1] }));
+    await assertFails(add({ ...phq, score: 28 }));
+    await assertFails(add({ ...phq, testType: 'GAD-7', score: 22, answers: [3, 3, 3, 3, 3, 3, 3] }));
+    await assertFails(add({ ...phq, timestamp: 'yesterday' }));
+    await assertFails(add({ ...phq, sharedWith: DOCTOR_A }));
+  });
+  test('results cannot be edited, and nobody else can read or write them', async () => {
+    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc(`${col(PATIENT_A)}/r1`).set(phq));
+    await assertFails(patientA().doc(`${col(PATIENT_A)}/r1`).update({ score: 0 }));
+    await assertFails(doctorA().doc(`${col(PATIENT_A)}/r1`).get());
+    await assertFails(patientB().collection(col(PATIENT_A)).get());
+    await assertFails(patientB().collection(col(PATIENT_A)).add(phq));
+    await assertSucceeds(patientA().doc(`${col(PATIENT_A)}/r1`).delete());
+  });
+});
+
 describe('bookings only through the server (steps 3.1, 3.5)', () => {
   const appt = { patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'Scheduled' };
   test('no client creates an appointment directly, verified or not', async () => {
