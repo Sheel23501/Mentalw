@@ -36,3 +36,9 @@ export const cancelAppointment = async (id) => (await call('POST', `/api/appoint
 export const rescheduleAppointment = async (id, start) => (await call('POST', `/api/appointments/${encodeURIComponent(id)}/reschedule`, { start })).appointment;
 
 export const CHANGE_CUTOFF_HOURS = 12;
+
+// ---------- ratings (step 3.7) ----------
+
+/** Rate a Completed session once: 1-5 stars, optional comment. -> { rating, doctorRating, ratingCount } */
+export const submitReview = async (appointmentId, rating, comment) =>
+  (await call('POST', `/api/appointments/${encodeURIComponent(appointmentId)}/review`, { rating, comment })).review;

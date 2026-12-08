@@ -20,7 +20,8 @@ service cloud.firestore {
     function isOwner(userId) { return signedIn() && uid() == userId; }
 
     // Fields only the server (Admin SDK) or an admin may set on a profile
-    function protectedProfileFields() { return ['role', 'approvalStatus', 'roleUpdatedAt']; }
+    // rating* = counsellor average from reviews, written only by the server (step 3.7)
+    function protectedProfileFields() { return ['role', 'approvalStatus', 'roleUpdatedAt', 'rating', 'ratingCount', 'ratingSum', 'ratingUpdatedAt']; }
     function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
     // Step 3.2: structured counsellor profile fields have the right types. Only the keys being
     // written are checked, so old data in other fields never blocks an update.
@@ -165,6 +166,15 @@ service cloud.firestore {
         && changedKeys().hasOnly(['read', 'readAt'])
         && request.resource.data.read == true;
       allow create, delete: if false;
+    }
+
+    // ---------- session reviews (step 3.7) ----------
+    // reviews/{appointmentId}, written only by the server (POST /api/appointments/:id/review),
+    // which also updates the counsellor's average. Readable by the patient who wrote it, the
+    // counsellor it is about, and admins. Doctor cards show only the average.
+    match /reviews/{reviewId} {
+      allow read: if (signedIn() && (resource.data.patientId == uid() || (isDoctor() && resource.data.doctorId == uid()))) || isAdmin();
+      allow write: if false;
     }
 
     // ---------- self-assessment ----------

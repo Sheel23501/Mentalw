@@ -42,6 +42,7 @@ const { adminApisAvailable } = await import('./server/firebaseAdmin.js');
 const booking = await import('./server/booking.js');
 const appointments = await import('./server/appointments.js');
 const reminders = await import('./server/reminders.js');
+const reviews = await import('./server/reviews.js');
 
 // ============== CORS ==============
 // Allowed browser origins: ALLOWED_ORIGINS (comma-separated, e.g. https://app.example.org)
@@ -667,7 +668,7 @@ httpServer.listen(PORT, () => {
   console.log('  GET /api/twilio/rooms/:roomSid/participants - List room participants');
   console.log('  POST /api/emotion/text - Emotion + risk for one message (proxy to the emotion service)');
   console.log('  GET /api/counsellors/free-this-week - Free sessions per counsellor, next 7 days');
-  console.log('  GET /api/counsellors/:id/slots, POST /api/appointments[/:id/cancel|/:id/reschedule] - Slot booking');
+  console.log('  GET /api/counsellors/:id/slots, POST /api/appointments[/:id/cancel|/:id/reschedule|/:id/review] - Slot booking, ratings');
   console.log(reminderTask ? `⏰ Session reminders: cron "${reminders.REMINDER_CRON}", ${reminders.describeEmail()}` : '⏰ Session reminders: off (REMINDER_CRON=off or no Admin SDK credentials)');
   console.log('  POST /api/auth/register - Set the caller\'s role claim (patient | doctor)');
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
@@ -815,6 +816,21 @@ app.post('/api/appointments/:id/reschedule', async (req, res) => {
     return res.json({ success: true, appointment: await appointments.rescheduleAppointment(req.user, req.params.id, start) });
   } catch (err) {
     return sendBookingError(res, err, 'Rescheduling');
+  }
+});
+
+/**
+ * POST /api/appointments/:id/review   { rating: 1-5, comment? } (step 3.7)
+ * The patient rates a Completed session once; the counsellor's average on their profile updates
+ * in the same transaction. -> { review: { appointmentId, rating, doctorRating, ratingCount } }
+ */
+app.post('/api/appointments/:id/review', async (req, res) => {
+  if (!requireAdminApis(res)) return;
+  if (!isDocId(req.params.id)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Invalid appointment' });
+  try {
+    return res.status(201).json({ success: true, review: await reviews.submitReview(req.user, req.params.id, req.body) });
+  } catch (err) {
+    return sendBookingError(res, err, 'Rating');
   }
 });
 

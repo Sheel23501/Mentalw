@@ -16,6 +16,7 @@ import { profileSpecialisations, profileLanguages, SPECIALISATIONS, LANGUAGES, G
 import { filterCounsellors, optionsFrom, activeFilterCount, EMPTY_FILTERS } from '../utils/counsellorFilters';
 import { getFreeThisWeek, bookAppointment, cancelAppointment, rescheduleAppointment, CHANGE_CUTOFF_HOURS } from '../services/booking';
 import SlotPicker from '../components/dashboard/SlotPicker.jsx';
+import SessionReview from '../components/dashboard/SessionReview.jsx';
 import NotificationBell from '../components/dashboard/NotificationBell.jsx';
 import { istInstant, toMinutes } from '../utils/availability';
 
@@ -152,7 +153,7 @@ const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, on
 const appointmentStartMs = (a) => (a.start ? Date.parse(a.start) : istInstant(a.date || '1970-01-01', toMinutes(a.time || '00:00')).getTime());
 
 // eslint-disable-next-line react/prop-types
-const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading, onStartChat, onScheduleChat, setActiveTab, onCancelAppointment, onRescheduleAppointment, appointmentNotice }) => {
+const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading, onStartChat, onScheduleChat, setActiveTab, onCancelAppointment, onRescheduleAppointment, appointmentNotice, onReviewed }) => {
   // Find next upcoming appointment
   const upcomingAppointment = myAppointments
     .filter(a => {
@@ -463,6 +464,14 @@ const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading
                         📝 {appt.reason}
                       </p>
                     )}
+                    {/* Step 3.7: rate a completed session, then book the next one */}
+                    {appt.status === 'Completed' && (
+                      <SessionReview
+                        appointment={appt}
+                        onReviewed={onReviewed}
+                        onBookNext={() => onScheduleChat(doctors.find((d) => d.id === appt.doctorId) || { id: appt.doctorId, displayName: appt.doctorName, photoURL: appt.doctorPhoto })}
+                      />
+                    )}
                     {/* Step 3.5: cancel / reschedule up to 12 hours before */}
                     {(appt.status === 'Scheduled' || appt.status === 'Confirmed') && appointmentStartMs(appt) > Date.now() && (
                       appointmentStartMs(appt) - Date.now() > CHANGE_CUTOFF_HOURS * 3600000 ? (
@@ -597,7 +606,8 @@ const DoctorsTab = ({ doctors, loading, onStartChat, onScheduleChat, unreadCount
               )}
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                 <span style={{ background: '#ecfdf5', color: '#059669', fontSize: '11px', fontWeight: 600, padding: '3px 10px', borderRadius: '999px' }}>
-                  {doctor.rating !== undefined && doctor.rating !== null ? doctor.rating : '—'} ★
+                  {/* Step 3.7: average of session reviews, written by the server */}
+                  {typeof doctor.rating === 'number' && doctor.ratingCount > 0 ? `${doctor.rating} ★ (${doctor.ratingCount})` : '— ★'}
                 </span>
                 <span style={{ color: '#d1d5db' }}>•</span>
                 <span style={{ color: '#9ca3af', fontSize: '12px' }}>{doctor.experience || '—'} yrs</span>
@@ -848,19 +858,25 @@ const Dashboard = () => {
     }
   }, [chatMessages]);
 
+  const fetchDoctors = async () => {
+    setLoading(true);
+    try {
+      const docs = await getAllDoctors();
+      setDoctors(docs);
+    } catch (err) {
+      setDoctors([]);
+    }
+    setLoading(false);
+  };
   useEffect(() => {
-    const fetchDoctors = async () => {
-      setLoading(true);
-      try {
-        const docs = await getAllDoctors();
-        setDoctors(docs);
-      } catch (err) {
-        setDoctors([]);
-      }
-      setLoading(false);
-    };
     fetchDoctors();
   }, []);
+
+  // Step 3.7: after a rating, reload the counsellor averages and this patient's appointments
+  const handleReviewed = () => {
+    fetchDoctors();
+    refreshMyAppointments();
+  };
 
   // Fetch patient's own appointments
   useEffect(() => {
@@ -1184,6 +1200,7 @@ const Dashboard = () => {
               onCancelAppointment={handleCancelAppointment}
               onRescheduleAppointment={handleRescheduleAppointment}
               appointmentNotice={appointmentNotice}
+              onReviewed={handleReviewed}
             />
           )}
           {activeTab === 'doctors' && (

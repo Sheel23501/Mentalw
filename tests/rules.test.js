@@ -73,6 +73,7 @@ beforeEach(async () => {
     await db.doc('chat_reports/r1').set({ doctorId: DOCTOR_A, patientId: PATIENT_A, messages: [] });
     await db.doc('alerts/al1').set({ patientId: PATIENT_A, doctorId: DOCTOR_A, level: 'high', status: 'open', count: 1 });
     await db.doc('notifications/n1').set({ userId: PATIENT_A, type: 'session_reminder', title: 'Session in 1 hour', read: false });
+    await db.doc('reviews/rv1').set({ appointmentId: 'rv1', patientId: PATIENT_A, doctorId: DOCTOR_A, rating: 4, comment: 'helpful' });
     await db.doc('alerts/al2').set({ patientId: PATIENT_B, doctorId: null, level: 'high', status: 'open', count: 1 });
 
     await db.doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).set({ note: 'private note' });
@@ -234,6 +235,29 @@ describe('notifications (step 3.6)', () => {
     await assertFails(patientA().collection('notifications').add({ userId: PATIENT_A, read: false }));
     await assertFails(doctorA().collection('notifications').add({ userId: PATIENT_A, read: false }));
     await assertFails(patientA().doc('notifications/n1').delete());
+  });
+});
+
+describe('reviews and ratings (step 3.7)', () => {
+  test('a review is readable by its patient, the counsellor and admins only', async () => {
+    await assertSucceeds(patientA().doc('reviews/rv1').get());
+    await assertSucceeds(doctorA().doc('reviews/rv1').get());
+    await assertSucceeds(doctorA().collection('reviews').where('doctorId', '==', DOCTOR_A).get());
+    await assertSucceeds(admin().doc('reviews/rv1').get());
+    await assertFails(patientB().doc('reviews/rv1').get());
+    await assertFails(doctorB().doc('reviews/rv1').get());
+    await assertFails(patientB().collection('reviews').where('doctorId', '==', DOCTOR_A).get());
+  });
+  test('no client writes reviews', async () => {
+    await assertFails(patientA().doc('reviews/new1').set({ appointmentId: 'new1', patientId: PATIENT_A, doctorId: DOCTOR_A, rating: 5 }));
+    await assertFails(patientA().doc('reviews/rv1').update({ rating: 5 }));
+    await assertFails(patientA().doc('reviews/rv1').delete());
+  });
+  test("a counsellor cannot set their own rating; other profile edits still work", async () => {
+    await assertFails(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ rating: 5 }));
+    await assertFails(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ ratingCount: 100, ratingSum: 500 }));
+    await assertFails(patientA().doc(`userProfiles/${DOCTOR_B}`).update({ rating: 1 }));
+    await assertSucceeds(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ bio: 'Hello' }));
   });
 });
 
