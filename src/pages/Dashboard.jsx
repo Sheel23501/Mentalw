@@ -12,7 +12,9 @@ import { scoreChatMessage } from '../services/emotion';
 import CrisisBanner from '../components/dashboard/CrisisBanner.jsx';
 import EmailVerificationBanner from '../components/dashboard/EmailVerificationBanner.jsx';
 import { needsEmailVerification } from '../services/verification';
-import { profileSpecialisations, profileLanguages } from '../config/counsellorProfile';
+import { profileSpecialisations, profileLanguages, SPECIALISATIONS, LANGUAGES, GENDERS } from '../config/counsellorProfile';
+import { filterCounsellors, optionsFrom, activeFilterCount, EMPTY_FILTERS } from '../utils/counsellorFilters';
+import { getFreeThisWeek } from '../services/booking';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, onLogout }) => {
@@ -458,18 +460,33 @@ const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading
 };
 
 // ─── Available Doctors Tab ────────────────────────────────────────────────────
+const filterSelect = { border: '1.5px solid #e5e7eb', borderRadius: '12px', padding: '9px 12px', fontSize: '13px', outline: 'none', background: 'white', color: '#374151', fontFamily: "'Inter', sans-serif" };
+
 const DoctorsTab = ({ doctors, loading, onStartChat, onScheduleChat, unreadCounts }) => {
-  const [search, setSearch] = useState('');
-  const filtered = doctors.filter(d =>
-    (d.displayName || d.name || d.email || '').toLowerCase().includes(search.toLowerCase()) ||
-    profileSpecialisations(d).join(' ').toLowerCase().includes(search.toLowerCase())
-  );
+  // Step 3.4: search plus specialisation, language, gender and "available this week" filters
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [freeCounts, setFreeCounts] = useState(null);
+  const [freeError, setFreeError] = useState(false);
+  const search = filters.search;
+  const setSearch = (v) => setFilters((f) => ({ ...f, search: v }));
+  const setFilter = (key) => (e) => setFilters((f) => ({ ...f, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+
+  useEffect(() => {
+    getFreeThisWeek()
+      .then((counts) => { setFreeCounts(counts); setFreeError(false); })
+      .catch((err) => { console.warn('Free slots unavailable:', err.message); setFreeError(true); });
+  }, [doctors.length]); // eslint-disable-line react/prop-types
+
+  const filtered = filterCounsellors(doctors, filters, freeCounts);
+  const specialisationOptions = optionsFrom(SPECIALISATIONS, doctors, profileSpecialisations);
+  const languageOptions = optionsFrom(LANGUAGES, doctors, profileLanguages);
+  const nActive = activeFilterCount(filters);
 
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px' }}>
         <div>
-          <p style={{ color: '#9ca3af', fontSize: '14px', marginTop: '2px' }}>{loading ? '...' : `${doctors.length} doctor${doctors.length !== 1 ? 's' : ''} available`}</p>
+          <p style={{ color: '#9ca3af', fontSize: '14px', marginTop: '2px' }}>{loading ? '...' : (nActive || search) ? `${filtered.length} of ${doctors.length} doctors match` : `${doctors.length} doctor${doctors.length !== 1 ? 's' : ''} available`}</p>
         </div>
         <input
           type="text"
@@ -480,12 +497,39 @@ const DoctorsTab = ({ doctors, loading, onStartChat, onScheduleChat, unreadCount
         />
       </div>
 
+      {/* Filters (step 3.4) */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '20px' }}>
+        <select aria-label="Specialisation" value={filters.specialisation} onChange={setFilter('specialisation')} style={filterSelect}>
+          <option value="">All specialisations</option>
+          {specialisationOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+        <select aria-label="Language" value={filters.language} onChange={setFilter('language')} style={filterSelect}>
+          <option value="">Any language</option>
+          {languageOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+        <select aria-label="Gender" value={filters.gender} onChange={setFilter('gender')} style={filterSelect}>
+          <option value="">Any gender</option>
+          {GENDERS.filter((g) => g !== 'Prefer not to say').map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+        <label style={{ ...filterSelect, display: 'flex', alignItems: 'center', gap: '8px', cursor: freeError ? 'not-allowed' : 'pointer', opacity: freeError ? 0.6 : 1 }}
+          title={freeError ? 'Availability could not be loaded' : 'Has a free session in the next 7 days'}>
+          <input type="checkbox" aria-label="Available this week" checked={filters.availableThisWeek} disabled={freeError} onChange={setFilter('availableThisWeek')} />
+          Available this week
+        </label>
+        {nActive > 0 && (
+          <button type="button" onClick={() => setFilters((f) => ({ ...EMPTY_FILTERS, search: f.search }))}
+            style={{ background: 'none', border: 'none', color: '#4a7c65', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
+            Clear filters ({nActive})
+          </button>
+        )}
+      </div>
+
       {loading ? (
         <div style={{ textAlign: 'center', padding: '60px 0', color: '#9ca3af' }}>Loading doctors...</div>
       ) : filtered.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '60px 0' }}>
           <div style={{ fontSize: '36px', marginBottom: '12px' }}>👨‍⚕️</div>
-          <p style={{ color: '#9ca3af', fontSize: '15px' }}>{search ? 'No doctors match your search.' : 'No doctors available at the moment.'}</p>
+          <p style={{ color: '#9ca3af', fontSize: '15px' }}>{search || nActive ? 'No doctors match your search and filters.' : 'No doctors available at the moment.'}</p>
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
@@ -525,9 +569,14 @@ const DoctorsTab = ({ doctors, loading, onStartChat, onScheduleChat, unreadCount
                 <span style={{ color: '#d1d5db' }}>•</span>
                 <span style={{ color: '#9ca3af', fontSize: '12px' }}>{doctor.experience || '—'} yrs</span>
               </div>
-              <p style={{ color: '#d1d5db', fontSize: '11px', textAlign: 'center', marginBottom: '18px' }}>
+              <p style={{ color: '#d1d5db', fontSize: '11px', textAlign: 'center', marginBottom: freeCounts ? '4px' : '18px' }}>
                 {doctor.availabilitySummary || doctor.availability || 'Availability: not set yet'}
               </p>
+              {freeCounts && (
+                <p style={{ color: (freeCounts[doctor.id] || 0) > 0 ? '#059669' : '#9ca3af', fontSize: '11px', fontWeight: 600, textAlign: 'center', marginBottom: '18px' }}>
+                  {(freeCounts[doctor.id] || 0) > 0 ? `${freeCounts[doctor.id]} free session${freeCounts[doctor.id] !== 1 ? 's' : ''} this week` : 'No free sessions this week'}
+                </p>
+              )}
               <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
                 <button onClick={() => onStartChat(doctor)}
                   style={{ flex: 1, background: 'linear-gradient(135deg, #4a7c65, #3d6655)', color: 'white', border: 'none', borderRadius: '10px', padding: '10px 0', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', transition: 'opacity 0.2s' }}

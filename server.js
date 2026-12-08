@@ -37,6 +37,8 @@ const { requireAuth, socketAuth, describeAuth } = await import('./server/auth.js
 const { registerRole, RoleError } = await import('./server/roles.js');
 const { analyzeText, describeEmotionService, EmotionServiceError, MAX_TEXT_CHARS } = await import('./server/emotion.js');
 const { scoreChatMessage, scoreAiMessage, ScoreError } = await import('./server/scores.js');
+const { adminApisAvailable } = await import('./server/firebaseAdmin.js');
+const booking = await import('./server/booking.js');
 
 // ============== CORS ==============
 // Allowed browser origins: ALLOWED_ORIGINS (comma-separated, e.g. https://app.example.org)
@@ -646,6 +648,7 @@ httpServer.listen(PORT, () => {
   console.log('  POST /api/twilio/rooms - List active rooms');
   console.log('  GET /api/twilio/rooms/:roomSid/participants - List room participants');
   console.log('  POST /api/emotion/text - Emotion + risk for one message (proxy to the emotion service)');
+  console.log('  GET /api/counsellors/free-this-week - Free sessions per counsellor, next 7 days');
   console.log('  POST /api/auth/register - Set the caller\'s role claim (patient | doctor)');
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
@@ -709,6 +712,29 @@ app.post('/api/emotion/text', async (req, res) => {
     }
     console.error('Error in /api/emotion/text:', err?.message || err);
     return res.status(500).json({ success: false, code: 'EMOTION_FAILED', error: 'Emotion analysis failed' });
+  }
+});
+
+/**
+ * GET /api/counsellors/free-this-week  (step 3.4)
+ * Free-slot counts per counsellor for the next 7 days (availability minus booked sessions),
+ * for the "Available this week" filter. Only counts leave the server, never appointments.
+ * Response: { success, from, to, counts: { [doctorId]: number } }
+ */
+const requireAdminApis = (res) => {
+  if (adminApisAvailable()) return true;
+  res.status(503).json({ success: false, code: 'BOOKING_UNAVAILABLE', error: 'Booking service is not configured on the server' });
+  return false;
+};
+
+app.get('/api/counsellors/free-this-week', async (req, res) => {
+  if (!requireAdminApis(res)) return;
+  try {
+    const result = await booking.freeSlotCounts(7);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('free-this-week failed:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Could not load availability' });
   }
 });
 
