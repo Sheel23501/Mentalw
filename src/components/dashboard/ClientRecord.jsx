@@ -177,6 +177,19 @@ const ClientRecord = ({ patientId, doctorId }) => {
         )}
       </Section>
 
+      <Section title="Journal entries shared with you" testId="journal">
+        {!record.journal?.length ? <p style={empty}>Your client hasn&apos;t shared any journal entries. Entries are private unless they choose to share one.</p> : (
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {record.journal.map((j) => (
+              <li key={j.id} data-journal={j.id} style={{ background: '#f9fafb', borderRadius: '12px', padding: '12px 14px' }}>
+                <p style={{ fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '4px' }}>{j.date}{j.mood ? ` · ${j.mood}` : ''}</p>
+                <p style={{ fontSize: '13px', color: '#4b5563', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{j.text}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
       <Section title="Goals" testId="goals">
         {goals.length === 0 && <p style={{ ...empty, marginBottom: '10px' }}>No goals yet.</p>}
         <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>

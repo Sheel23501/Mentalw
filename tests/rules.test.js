@@ -75,6 +75,7 @@ beforeEach(async () => {
     await db.doc('notifications/n1').set({ userId: PATIENT_A, type: 'session_reminder', title: 'Session in 1 hour', read: false });
     await db.doc('reviews/rv1').set({ appointmentId: 'rv1', patientId: PATIENT_A, doctorId: DOCTOR_A, rating: 4, comment: 'helpful' });
     await db.doc(`clientRecords/${DOCTOR_A}_${PATIENT_A}`).set({ doctorId: DOCTOR_A, patientId: PATIENT_A, goals: [{ id: 'g1', text: 'Sleep', status: 'active' }], safetyPlan: { warningSigns: 'x' } });
+    await db.doc(`userProfiles/${PATIENT_A}/journal/j1`).set({ text: 'private thoughts', date: '2026-12-08', mood: 'Sad', sharedWith: DOCTOR_A });
     await db.doc('alerts/al2').set({ patientId: PATIENT_B, doctorId: null, level: 'high', status: 'open', count: 1 });
 
     await db.doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).set({ note: 'private note' });
@@ -308,6 +309,35 @@ describe('client records (step 3.9)', () => {
   });
   test("a counsellor still cannot read a client's moods directly", async () => {
     await assertFails(doctorA().doc(`userProfiles/${PATIENT_A}/moods/2026-12-08`).get());
+  });
+});
+
+describe('journal (step 4.2)', () => {
+  const j = (uid, id = 'j1') => `userProfiles/${uid}/journal/${id}`;
+  const entry = { text: 'Felt better after a walk', date: '2026-12-08', mood: 'Okay', sharedWith: null };
+  test('the patient creates, edits, shares and deletes their own entries', async () => {
+    await assertSucceeds(patientA().doc(j(PATIENT_A, 'j2')).set(entry));
+    await assertSucceeds(patientA().doc(j(PATIENT_A, 'j2')).update({ text: 'Edited', updatedAt: 'x' }));
+    await assertSucceeds(patientA().doc(j(PATIENT_A, 'j2')).update({ sharedWith: DOCTOR_A, sharedAt: 'x' }));
+    await assertSucceeds(patientA().collection(`userProfiles/${PATIENT_A}/journal`).get());
+    await assertSucceeds(patientA().doc(j(PATIENT_A, 'j2')).delete());
+  });
+  test('other users are blocked, even the counsellor an entry is shared with', async () => {
+    await assertFails(patientB().doc(j(PATIENT_A)).get());
+    await assertFails(patientB().collection(`userProfiles/${PATIENT_A}/journal`).get());
+    await assertFails(doctorA().doc(j(PATIENT_A)).get()); // shared with doctorA: only via the server's client record
+    await assertFails(doctorA().collection(`userProfiles/${PATIENT_A}/journal`).where('sharedWith', '==', DOCTOR_A).get());
+    await assertFails(admin().doc(j(PATIENT_A)).get());
+    await assertFails(patientB().doc(j(PATIENT_A, 'x')).set(entry));
+    await assertFails(doctorA().doc(j(PATIENT_A)).update({ text: 'changed' }));
+    await assertFails(patientB().doc(j(PATIENT_A)).delete());
+  });
+  test('entries are type-checked', async () => {
+    await assertFails(patientA().doc(j(PATIENT_A, 'bad1')).set({ ...entry, text: '' }));
+    await assertFails(patientA().doc(j(PATIENT_A, 'bad2')).set({ ...entry, text: 'x'.repeat(5001) }));
+    await assertFails(patientA().doc(j(PATIENT_A, 'bad3')).set({ ...entry, date: 'yesterday' }));
+    await assertFails(patientA().doc(j(PATIENT_A, 'bad4')).set({ ...entry, mood: 'Ecstatic' }));
+    await assertFails(patientA().doc(j(PATIENT_A, 'bad5')).set({ ...entry, extra: true }));
   });
 });
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { FaComments, FaCalendarAlt, FaStar, FaVideo, FaClock, FaCheckCircle, FaTimesCircle, FaTh, FaUserMd, FaClipboardList, FaUser, FaSignOutAlt, FaEdit, FaSave, FaRobot } from 'react-icons/fa';
+import { FaComments, FaCalendarAlt, FaStar, FaVideo, FaClock, FaCheckCircle, FaTimesCircle, FaTh, FaUserMd, FaClipboardList, FaUser, FaSignOutAlt, FaEdit, FaSave, FaRobot, FaBook } from 'react-icons/fa';
 import { BsInfoCircle } from 'react-icons/bs';
 import { getAllDoctors, createOrGetChat, sendMessageToChat, listenForChatMessages, listenForChatDocChanges, resetUnreadCount, getChatDocument, getScheduledAppointmentsForPatient, getUserProfile, updateUserProfile } from '../services/firestore';
 import MoodTracker from '../components/dashboard/MoodTracker.jsx';
@@ -19,6 +19,7 @@ import SlotPicker from '../components/dashboard/SlotPicker.jsx';
 import SessionReview from '../components/dashboard/SessionReview.jsx';
 import MySafetyPlan from '../components/dashboard/MySafetyPlan.jsx';
 import MoodChart from '../components/dashboard/MoodChart.jsx';
+import JournalTab from '../components/dashboard/JournalTab.jsx';
 import NotificationBell from '../components/dashboard/NotificationBell.jsx';
 import { istInstant, toMinutes } from '../utils/availability';
 
@@ -28,6 +29,7 @@ const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, on
     { id: 'overview', label: 'Overview', icon: <FaTh /> },
     { id: 'doctors', label: 'Available Doctors', icon: <FaUserMd /> },
     { id: 'tests', label: 'Tests', icon: <FaClipboardList /> },
+    { id: 'journal', label: 'Journal', icon: <FaBook /> },
     { id: 'profile', label: 'Profile', icon: <FaUser /> },
   ];
 
@@ -1160,11 +1162,17 @@ const Dashboard = () => {
     overview: { subtitle: 'Patient Dashboard', title: <>Welcome back, <span style={{ color: '#86efac' }}>{currentUser?.displayName?.split(' ')[0] || 'Patient'}</span></>, desc: "Here's your wellness overview for today." },
     doctors: { subtitle: 'Care Team', title: 'Available Doctors', desc: 'Connect with our mental health professionals.' },
     tests: { subtitle: 'Assessments', title: 'Mental Health Tests', desc: 'Take assessments to track your mental wellbeing.' },
+    journal: { subtitle: 'Between sessions', title: 'My Journal', desc: 'Write down your thoughts. Private unless you share an entry with your counsellor.' },
     profile: { subtitle: 'Account', title: 'Profile Settings', desc: 'View and update your personal information.' },
     'ai-chat': { subtitle: 'AI Support', title: 'AI Wellness Companion', desc: 'Chat with your AI assistant for immediate support.' },
   };
 
   const currentHeader = tabHeaders[activeTab] || tabHeaders.overview;
+
+  // Counsellors the patient has an active or past (not cancelled) appointment with (journal sharing, 4.2)
+  const myCounsellors = [...new Map(myAppointments
+    .filter((a) => a.doctorId && !/cancel|reject|declin/i.test(a.status || ''))
+    .map((a) => [a.doctorId, { id: a.doctorId, name: a.doctorName || 'your counsellor' }])).values()];
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', fontFamily: "'Inter', sans-serif" }}>
@@ -1225,6 +1233,9 @@ const Dashboard = () => {
           )}
           {activeTab === 'tests' && (
             <MentalHealthTest />
+          )}
+          {activeTab === 'journal' && (
+            <JournalTab userId={currentUser?.uid} counsellors={myCounsellors} />
           )}
           {activeTab === 'profile' && (
             <PatientProfileTab currentUser={currentUser} />
