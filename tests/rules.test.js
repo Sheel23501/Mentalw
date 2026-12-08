@@ -1,0 +1,270 @@
+// Firestore security rules tests (step 1.8).
+// Run: npm run test:rules   (starts the Firestore emulator, runs this file, stops it)
+// Needs firebase-tools (npm i -g firebase-tools) and Java 11+.
+//
+// Users are signed in with role claims directly, the way the server sets them in step 1.6.
+// Each test reads or writes one thing and asserts that the rules allow or deny it.
+
+import { readFileSync } from 'node:fs';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} from '@firebase/rules-unit-testing';
+
+const PROJECT_ID = 'demo-trucare';
+
+// uids
+const PATIENT_A = 'patientA';
+const PATIENT_B = 'patientB';
+const DOCTOR_A = 'doctorA';
+const DOCTOR_B = 'doctorB';
+const ADMIN = 'admin1';
+const NO_ROLE = 'noRoleUser'; // signed in, no role claim yet (e.g. before the backfill)
+
+const CHAT_AB = `${DOCTOR_A}_${PATIENT_A}`;
+const APPT = 'appt1';
+
+let env;
+
+const as = (uid, role) => env.authenticatedContext(uid, role ? { role } : {}).firestore();
+const patientA = () => as(PATIENT_A, 'patient');
+const patientB = () => as(PATIENT_B, 'patient');
+const doctorA = () => as(DOCTOR_A, 'doctor');
+const doctorB = () => as(DOCTOR_B, 'doctor');
+const admin = () => as(ADMIN, 'admin');
+const noRole = () => as(NO_ROLE);
+const signedOut = () => env.unauthenticatedContext().firestore();
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
+  });
+});
+
+after(async () => {
+  await env?.cleanup();
+});
+
+// Fresh seed data before every test, written with the rules switched off
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.doc(`userProfiles/${PATIENT_A}`).set({ role: 'patient', email: 'a@test.dev', displayName: 'Patient A' });
+    await db.doc(`userProfiles/${PATIENT_B}`).set({ role: 'patient', email: 'b@test.dev', displayName: 'Patient B' });
+    await db.doc(`userProfiles/${DOCTOR_A}`).set({ role: 'doctor', approvalStatus: 'pending', displayName: 'Dr A' });
+    await db.doc(`userProfiles/${DOCTOR_B}`).set({ role: 'doctor', approvalStatus: 'approved', displayName: 'Dr B' });
+    await db.doc(`userProfiles/${ADMIN}`).set({ role: 'admin' });
+    // Profile says doctor (written before step 1.6), but the token has no role claim
+    await db.doc(`userProfiles/${NO_ROLE}`).set({ role: 'doctor' });
+    await db.doc(`userProfiles/${PATIENT_A}/moods/2026-12-08`).set({ mood: 'Happy' });
+
+    await db.doc(`scheduledChats/${APPT}`).set({ patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'Scheduled', date: '2026-12-10' });
+
+    await db.doc(`chats/${CHAT_AB}`).set({ participants: [DOCTOR_A, PATIENT_A], lastMessage: '' });
+    await db.doc(`chats/${CHAT_AB}/messages/m1`).set({ senderId: PATIENT_A, senderRole: 'patient', text: 'hello' });
+    await db.doc(`chats/${APPT}`).set({ participants: [DOCTOR_A, PATIENT_A] });
+
+    await db.doc('chat_reports/r1').set({ doctorId: DOCTOR_A, patientId: PATIENT_A, messages: [] });
+
+    await db.doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).set({ note: 'private note' });
+    await db.doc(`users/${PATIENT_A}/testResults/t1`).set({ score: 3, timestamp: 1 });
+    await db.doc('mental_health_test_results/t1').set({ userId: PATIENT_A, score: 3 });
+  });
+});
+
+describe('required cases (phase plan 1.8)', () => {
+  test('patient A cannot read patient B', async () => {
+    await assertFails(patientA().doc(`userProfiles/${PATIENT_B}`).get());
+    await assertFails(patientA().doc(`userProfiles/${PATIENT_B}/moods/2026-12-08`).get());
+  });
+
+  test("doctor cannot read another doctor's notes", async () => {
+    await assertFails(doctorB().doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).get());
+    await assertSucceeds(doctorA().doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).get());
+  });
+
+  test('non-admin cannot approve counsellors', async () => {
+    const approve = (db) => db.doc(`userProfiles/${DOCTOR_A}`).update({ approvalStatus: 'approved' });
+    await assertFails(approve(doctorA())); // self-approval
+    await assertFails(approve(doctorB())); // another doctor
+    await assertFails(approve(patientA()));
+    await assertFails(approve(noRole()));
+    await assertSucceeds(approve(admin()));
+  });
+});
+
+describe('userProfiles', () => {
+  test('own profile: read and edit ordinary fields', async () => {
+    await assertSucceeds(patientA().doc(`userProfiles/${PATIENT_A}`).get());
+    await assertSucceeds(patientA().doc(`userProfiles/${PATIENT_A}`).set({ bio: 'hi', phone: '1' }, { merge: true }));
+  });
+
+  test('cannot change own role, approval status or role timestamp', async () => {
+    await assertFails(patientA().doc(`userProfiles/${PATIENT_A}`).update({ role: 'doctor' }));
+    await assertFails(patientA().doc(`userProfiles/${PATIENT_A}`).update({ approvalStatus: 'approved' }));
+    await assertFails(doctorA().doc(`userProfiles/${DOCTOR_A}`).update({ roleUpdatedAt: 'now' }));
+  });
+
+  test('new profile may be created without role fields only', async () => {
+    await assertSucceeds(as('newUser').doc('userProfiles/newUser').set({ displayName: 'New' }));
+    await assertFails(as('newUser2').doc('userProfiles/newUser2').set({ displayName: 'New', role: 'doctor' }));
+  });
+
+  test("cannot write someone else's profile", async () => {
+    await assertFails(patientA().doc(`userProfiles/${PATIENT_B}`).set({ bio: 'x' }, { merge: true }));
+    await assertFails(doctorA().doc(`userProfiles/${PATIENT_A}`).set({ bio: 'x' }, { merge: true }));
+  });
+
+  test('doctor list is readable by any signed-in user', async () => {
+    await assertSucceeds(patientA().collection('userProfiles').where('role', '==', 'doctor').get());
+    await assertSucceeds(patientA().doc(`userProfiles/${DOCTOR_A}`).get());
+    await assertFails(signedOut().collection('userProfiles').where('role', '==', 'doctor').get());
+  });
+
+  test('patients are readable by doctors only', async () => {
+    await assertSucceeds(doctorA().collection('userProfiles').where('role', '==', 'patient').get());
+    await assertSucceeds(doctorA().doc(`userProfiles/${PATIENT_B}`).get());
+    await assertFails(patientA().collection('userProfiles').where('role', '==', 'patient').get());
+  });
+
+  test('a doctor role in the profile without a claim grants nothing', async () => {
+    await assertFails(noRole().collection('userProfiles').where('role', '==', 'patient').get());
+    await assertFails(noRole().doc(`userProfiles/${PATIENT_A}`).get());
+  });
+
+  test('profiles cannot be searched by email', async () => {
+    await assertFails(patientA().collection('userProfiles').where('email', '==', 'b@test.dev').get());
+  });
+
+  test('admin can read any profile but not change a role', async () => {
+    await assertSucceeds(admin().doc(`userProfiles/${PATIENT_B}`).get());
+    await assertFails(admin().doc(`userProfiles/${DOCTOR_A}`).update({ role: 'patient' }));
+  });
+
+  test('moods are private to their owner', async () => {
+    await assertSucceeds(patientA().doc(`userProfiles/${PATIENT_A}/moods/2026-12-09`).set({ mood: 'Calm' }));
+    await assertFails(doctorA().doc(`userProfiles/${PATIENT_A}/moods/2026-12-08`).get());
+    await assertFails(patientB().doc(`userProfiles/${PATIENT_A}/moods/2026-12-09`).set({ mood: 'Sad' }));
+  });
+});
+
+describe('scheduledChats (appointments)', () => {
+  test('patient books for themselves only', async () => {
+    await assertSucceeds(patientA().collection('scheduledChats').add({ patientId: PATIENT_A, doctorId: DOCTOR_B, status: 'Scheduled' }));
+    await assertFails(patientA().collection('scheduledChats').add({ patientId: PATIENT_B, doctorId: DOCTOR_B, status: 'Scheduled' }));
+  });
+
+  test('readable by its patient and doctor only', async () => {
+    await assertSucceeds(patientA().collection('scheduledChats').where('patientId', '==', PATIENT_A).get());
+    await assertSucceeds(doctorA().collection('scheduledChats').where('doctorId', '==', DOCTOR_A).get());
+    await assertFails(patientB().doc(`scheduledChats/${APPT}`).get());
+    await assertFails(doctorB().doc(`scheduledChats/${APPT}`).get());
+    await assertFails(doctorB().collection('scheduledChats').where('doctorId', '==', DOCTOR_A).get());
+  });
+
+  test('only its doctor changes the status, and nothing else', async () => {
+    await assertSucceeds(doctorA().doc(`scheduledChats/${APPT}`).update({ status: 'Confirmed', updatedAt: 'now' }));
+    await assertFails(doctorA().doc(`scheduledChats/${APPT}`).update({ date: '2027-01-01' }));
+    await assertFails(patientA().doc(`scheduledChats/${APPT}`).update({ status: 'Confirmed' }));
+    await assertFails(doctorB().doc(`scheduledChats/${APPT}`).update({ status: 'Cancelled' }));
+    await assertFails(doctorA().doc(`scheduledChats/${APPT}`).delete());
+  });
+});
+
+describe('chats and messages', () => {
+  test('participants read the chat and its messages', async () => {
+    await assertSucceeds(patientA().doc(`chats/${CHAT_AB}`).get());
+    await assertSucceeds(doctorA().collection(`chats/${CHAT_AB}/messages`).orderBy('text').get());
+    await assertSucceeds(doctorA().doc(`chats/${APPT}`).get()); // chat keyed by appointment id
+  });
+
+  test('non-participants cannot read or post', async () => {
+    await assertFails(patientB().doc(`chats/${CHAT_AB}`).get());
+    await assertFails(doctorB().collection(`chats/${CHAT_AB}/messages`).get());
+    await assertFails(patientB().collection(`chats/${CHAT_AB}/messages`).add({ senderId: PATIENT_B, text: 'x' }));
+    await assertFails(doctorB().doc(`chats/${APPT}`).get());
+  });
+
+  test('a chat that does not exist yet can be looked up, then created only with yourself in it', async () => {
+    await assertSucceeds(patientB().doc(`chats/${DOCTOR_B}_${PATIENT_B}`).get());
+    await assertSucceeds(patientB().doc(`chats/${DOCTOR_B}_${PATIENT_B}`).set({ participants: [DOCTOR_B, PATIENT_B] }));
+    await assertFails(patientB().doc(`chats/${DOCTOR_A}_${PATIENT_A}x`).set({ participants: [DOCTOR_A, PATIENT_A] }));
+  });
+
+  test('messages are posted as yourself or as a system notice', async () => {
+    const msgs = () => patientA().collection(`chats/${CHAT_AB}/messages`);
+    await assertSucceeds(msgs().add({ senderId: PATIENT_A, senderRole: 'patient', text: 'hi' }));
+    await assertSucceeds(msgs().add({ senderId: 'system', senderRole: 'system', text: 'call started' }));
+    await assertFails(msgs().add({ senderId: DOCTOR_A, senderRole: 'doctor', text: 'impersonation' }));
+  });
+
+  test('messages cannot be edited or deleted', async () => {
+    await assertFails(patientA().doc(`chats/${CHAT_AB}/messages/m1`).update({ text: 'edited' }));
+    await assertFails(patientA().doc(`chats/${CHAT_AB}/messages/m1`).delete());
+  });
+
+  test('participants update chat metadata but not the participant list', async () => {
+    await assertSucceeds(patientA().doc(`chats/${CHAT_AB}`).set({ lastMessage: 'hi', unreadCountDoctor: 1 }, { merge: true }));
+    await assertFails(patientA().doc(`chats/${CHAT_AB}`).set({ participants: [PATIENT_A, PATIENT_B] }, { merge: true }));
+  });
+});
+
+describe('chat_reports', () => {
+  test('the writing doctor reads their own reports', async () => {
+    await assertSucceeds(doctorA().collection('chat_reports').where('patientId', '==', PATIENT_A).where('doctorId', '==', DOCTOR_A).get());
+  });
+
+  test('other doctors and the patient cannot read them', async () => {
+    await assertFails(doctorB().collection('chat_reports').where('patientId', '==', PATIENT_A).get());
+    await assertFails(doctorB().doc('chat_reports/r1').get());
+    await assertFails(patientA().doc('chat_reports/r1').get());
+  });
+
+  test('only a doctor writes a report, as themselves', async () => {
+    await assertSucceeds(doctorA().collection('chat_reports').add({ doctorId: DOCTOR_A, patientId: PATIENT_A }));
+    await assertFails(doctorA().collection('chat_reports').add({ doctorId: DOCTOR_B, patientId: PATIENT_A }));
+    await assertFails(patientA().collection('chat_reports').add({ doctorId: PATIENT_A, patientId: PATIENT_A }));
+  });
+
+  test('admin reads all reports', async () => {
+    await assertSucceeds(admin().collection('chat_reports').where('patientId', '==', PATIENT_A).get());
+  });
+});
+
+describe('tests and session notes', () => {
+  test('test results: owner writes and reads, doctors read, other patients cannot', async () => {
+    await assertSucceeds(patientA().collection('mental_health_test_results').add({ userId: PATIENT_A, score: 5 }));
+    await assertFails(patientA().collection('mental_health_test_results').add({ userId: PATIENT_B, score: 5 }));
+    await assertSucceeds(patientA().collection('mental_health_test_results').where('userId', '==', PATIENT_A).get());
+    await assertSucceeds(doctorA().collection('mental_health_test_results').where('userId', '==', PATIENT_A).get());
+    await assertFails(patientB().collection('mental_health_test_results').where('userId', '==', PATIENT_A).get());
+  });
+
+  test('raw test answers are private to their owner', async () => {
+    await assertSucceeds(patientA().collection('mental_health_tests').add({ userId: PATIENT_A, answers: [1] }));
+    await assertFails(doctorA().collection('mental_health_tests').where('userId', '==', PATIENT_A).get());
+  });
+
+  test('users/{uid}/testResults is private to its owner', async () => {
+    await assertSucceeds(patientA().collection(`users/${PATIENT_A}/testResults`).orderBy('timestamp').get());
+    await assertFails(doctorA().collection(`users/${PATIENT_A}/testResults`).get());
+  });
+
+  test('session notes: only the doctor in the path, never the patient', async () => {
+    await assertSucceeds(doctorA().doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s2`).set({ note: 'new' }));
+    await assertFails(doctorB().doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s2`).set({ note: 'x' }));
+    await assertFails(patientA().doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).get());
+    await assertFails(as(DOCTOR_A, 'patient').doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).get());
+  });
+});
+
+describe('everything else is denied', () => {
+  test('unknown collections', async () => {
+    await assertFails(admin().doc('somethingNew/x').get());
+    await assertFails(doctorA().doc('somethingNew/x').set({ a: 1 }));
+  });
+});

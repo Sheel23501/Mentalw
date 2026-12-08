@@ -19,6 +19,7 @@ npm run lint       # eslint (baseline counts in NOTES.md)
 npm run emulators  # Firebase Auth + Firestore emulators (project demo-trucare; needs firebase-tools + Java)
 npm run make-admin -- <email>        # give a user role admin (needs service account or emulators)
 npm run backfill-claims [-- --apply] # copy pre-1.6 profile roles into claims (dry run by default)
+npm run test:rules # Firestore rules tests on the emulator (tests/rules.test.js, node:test)
 ```
 Env vars go in `.env` / `.env.local` (git-ignored). Template: `.env.example` (step 0.3).
 
@@ -26,7 +27,7 @@ Env vars go in `.env` / `.env.local` (git-ignored). Template: `.env.example` (st
 Role = Auth custom claim `role` (`patient` | `doctor` (+ `status: pending|approved`) | `admin`), set only server-side (`server/roles.js`, `POST /api/auth/register`, `scripts/`). The client reads it via `src/services/roles.js` → `AuthContext` `userRole`. `userProfiles/{uid}.role` is a copy for queries; never use it for access. The role value for counsellors stays `doctor`.
 
 ## Firestore rules (step 1.7)
-`firestore.rules`, loaded by the emulator via `firebase.json`. Rules are not filters: every query must constrain to what the user may read (e.g. chat reports by `patientId` **and** `doctorId`). Clients can't write `role`, `approvalStatus`, `roleUpdatedAt`. When adding a collection or query, add its rule and test it on the emulator.
+`firestore.rules`, loaded by the emulator via `firebase.json`. Rules are not filters: every query must constrain to what the user may read (e.g. chat reports by `patientId` **and** `doctorId`). Clients can't write `role`, `approvalStatus`, `roleUpdatedAt`. When adding a collection or query, add its rule and a test in `tests/rules.test.js`, then run `npm run test:rules`.
 
 ## Firestore collections in use
 `userProfiles/{uid}` (+ `moods/{date}`), `scheduledChats`, `chats/{doctorId_patientId}/messages`, `chat_reports`, `mental_health_test_results`, `users/{doctorId}/patients/{patientId}/notes/{sessionId}`. Never rename or move these; add fields and new collections instead.

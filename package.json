@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "emulators": "firebase emulators:start --project demo-trucare",
     "make-admin": "node scripts/make-admin.js",
-    "backfill-claims": "node scripts/backfill-claims.js"
+    "backfill-claims": "node scripts/backfill-claims.js",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-trucare \"node --test tests/rules.test.js\""
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.15.0",
+    "@firebase/rules-unit-testing": "^4.0.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
