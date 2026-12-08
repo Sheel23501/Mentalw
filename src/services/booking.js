@@ -37,6 +37,9 @@ export const rescheduleAppointment = async (id, start) => (await call('POST', `/
 
 export const CHANGE_CUTOFF_HOURS = 12;
 
+/** Shared request helper for other server APIs (client record, step 3.9). */
+export const apiRequest = call;
+
 // ---------- ratings (step 3.7) ----------
 
 /** Rate a Completed session once: 1-5 stars, optional comment. -> { rating, doctorRating, ratingCount } */

@@ -197,6 +197,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- client records (step 3.9) ----------
+    // clientRecords/{doctorId}_{patientId}: goals and the safety plan. Written only by the
+    // server, which checks the counsellor works with the client; the counsellor and the client
+    // (shared safety plan) can read it.
+    match /clientRecords/{recordId} {
+      allow read: if (isDoctor() && resource.data.doctorId == uid())
+        || (signedIn() && resource.data.patientId == uid())
+        || isAdmin();
+      allow write: if false;
+    }
+
     // ---------- self-assessment ----------
     match /mental_health_tests/{testId} {
       allow read: if (signedIn() && resource.data.userId == uid()) || isAdmin();

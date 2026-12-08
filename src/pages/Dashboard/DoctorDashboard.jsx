@@ -26,6 +26,7 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import NotificationBell from '../../components/dashboard/NotificationBell';
 import CounsellorVerification from '../../components/dashboard/CounsellorVerification.jsx';
+import ClientRecord from '../../components/dashboard/ClientRecord.jsx';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const Sidebar = ({ activeTab, setActiveTab, doctorName, doctorPhoto, onLogout }) => {
@@ -558,12 +559,12 @@ const PatientsTab = ({ patients, loading, unreadCounts, setChatPatient, handleVi
                 >
                   <FaVideo style={{ fontSize: '11px' }} /> Call
                 </button>
-                <button onClick={() => handleViewHistory(patient)}
+                <button onClick={() => handleViewHistory(patient)} data-patient={patient.id} title="Client record"
                   style={{ flex: 1, background: '#f9fafb', color: '#6b7280', border: '1px solid #e5e7eb', borderRadius: '10px', padding: '9px 0', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', transition: 'background 0.2s' }}
                   onMouseEnter={e => e.currentTarget.style.background = '#f3f4f6'}
                   onMouseLeave={e => e.currentTarget.style.background = '#f9fafb'}
                 >
-                  <FaHistory style={{ fontSize: '11px' }} /> History
+                  <FaHistory style={{ fontSize: '11px' }} /> Record
                 </button>
               </div>
             </div>
@@ -1098,17 +1099,20 @@ const DoctorDashboard = () => {
       <div style={{ display: 'flex', minHeight: '100vh', fontFamily: "'Inter', sans-serif" }}>
         <Sidebar activeTab={activeTab} setActiveTab={tab => { setActiveTab(tab); setViewingPatientHistory(null); }} doctorName={currentUser?.displayName} doctorPhoto={currentUser?.photoURL} onLogout={handleLogout} />
         <main style={{ marginLeft: '240px', flex: 1, minHeight: '100vh', background: 'linear-gradient(135deg, #f0f4f0 0%, #e8efe5 30%, #f5f0eb 70%, #faf8f5 100%)', padding: '40px 40px' }}>
-          <div style={{ maxWidth: '800px' }}>
+          <div style={{ maxWidth: '960px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '32px' }}>
-              <button onClick={handleBackToDashboard} style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'white', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
+              <button onClick={handleBackToDashboard} aria-label="Back" style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'white', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
                 <FaArrowLeft style={{ color: '#6b7280' }} />
               </button>
               <img src={viewingPatientHistory.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(viewingPatientHistory.displayName || 'P')}&background=c7d2c4&color=374151`} alt="" style={{ width: '52px', height: '52px', borderRadius: '14px', objectFit: 'cover' }} />
               <div>
                 <h2 style={{ color: '#1f2937', fontWeight: 800, fontSize: '22px' }}>{viewingPatientHistory.displayName || 'Unknown'}</h2>
-                <p style={{ color: '#9ca3af', fontSize: '13px' }}>Recent History (Last 48 Hours)</p>
+                <p style={{ color: '#9ca3af', fontSize: '13px' }}>Client record</p>
               </div>
             </div>
+            {/* Step 3.9: full record for the counsellor's own client (server checks the relationship) */}
+            <ClientRecord key={viewingPatientHistory.id} patientId={viewingPatientHistory.id} doctorId={currentUser?.uid} />
+            <h3 style={{ color: '#1f2937', fontWeight: 700, fontSize: '16px', margin: '8px 0 12px' }}>Recent chats and tests (last 48 hours)</h3>
             <div style={{ background: 'white', borderRadius: '20px', padding: '28px', boxShadow: '0 2px 12px rgba(0,0,0,0.06)' }}>
               {historyLoading ? (
                 <p style={{ textAlign: 'center', color: '#9ca3af', padding: '40px 0' }}>Loading history...</p>

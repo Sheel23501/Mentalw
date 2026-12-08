@@ -43,6 +43,7 @@ const booking = await import('./server/booking.js');
 const appointments = await import('./server/appointments.js');
 const reminders = await import('./server/reminders.js');
 const reviews = await import('./server/reviews.js');
+const clients = await import('./server/clients.js');
 
 // ============== CORS ==============
 // Allowed browser origins: ALLOWED_ORIGINS (comma-separated, e.g. https://app.example.org)
@@ -670,6 +671,7 @@ httpServer.listen(PORT, () => {
   console.log('  GET /api/counsellors/free-this-week - Free sessions per counsellor, next 7 days');
   console.log('  GET /api/counsellors/:id/slots, POST /api/appointments[/:id/cancel|/:id/reschedule|/:id/review] - Slot booking, ratings');
   console.log(reminderTask ? `⏰ Session reminders: cron "${reminders.REMINDER_CRON}", ${reminders.describeEmail()}` : '⏰ Session reminders: off (REMINDER_CRON=off or no Admin SDK credentials)');
+  console.log('  GET|PUT /api/clients/:patientId/record - Client record for their counsellor');
   console.log('  POST /api/auth/register - Set the caller\'s role claim (patient | doctor)');
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
@@ -831,6 +833,31 @@ app.post('/api/appointments/:id/review', async (req, res) => {
     return res.status(201).json({ success: true, review: await reviews.submitReview(req.user, req.params.id, req.body) });
   } catch (err) {
     return sendBookingError(res, err, 'Rating');
+  }
+});
+
+/**
+ * Client record (step 3.9), for the counsellor's own client only (appointment or chat with them):
+ *   GET /api/clients/:patientId/record  -> { record: { patient, tests, moods, alerts, sessions, goals, safetyPlan } }
+ *   PUT /api/clients/:patientId/record  { goals?, safetyPlan? } -> { saved }
+ */
+app.get('/api/clients/:patientId/record', async (req, res) => {
+  if (!requireAdminApis(res)) return;
+  if (!isDocId(req.params.patientId)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Invalid client' });
+  try {
+    return res.json({ success: true, record: await clients.getClientRecord(req.user, req.params.patientId) });
+  } catch (err) {
+    return sendBookingError(res, err, 'Loading the client record');
+  }
+});
+
+app.put('/api/clients/:patientId/record', async (req, res) => {
+  if (!requireAdminApis(res)) return;
+  if (!isDocId(req.params.patientId)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Invalid client' });
+  try {
+    return res.json({ success: true, saved: await clients.saveClientRecord(req.user, req.params.patientId, req.body) });
+  } catch (err) {
+    return sendBookingError(res, err, 'Saving the client record');
   }
 });
 

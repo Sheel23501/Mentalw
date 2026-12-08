@@ -17,6 +17,7 @@ import { filterCounsellors, optionsFrom, activeFilterCount, EMPTY_FILTERS } from
 import { getFreeThisWeek, bookAppointment, cancelAppointment, rescheduleAppointment, CHANGE_CUTOFF_HOURS } from '../services/booking';
 import SlotPicker from '../components/dashboard/SlotPicker.jsx';
 import SessionReview from '../components/dashboard/SessionReview.jsx';
+import MySafetyPlan from '../components/dashboard/MySafetyPlan.jsx';
 import NotificationBell from '../components/dashboard/NotificationBell.jsx';
 import { istInstant, toMinutes } from '../utils/availability';
 
@@ -180,6 +181,9 @@ const OverviewTab = ({ currentUser, doctors, myAppointments, appointmentsLoading
 
   return (
     <div>
+      {/* Step 3.9: safety plan shared by the counsellor */}
+      {/* eslint-disable-next-line react/prop-types */}
+      <MySafetyPlan userId={currentUser?.uid} />
       {/* Welcome + Stats Row */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '28px', flexWrap: 'wrap', gap: '20px' }}>
         <div>

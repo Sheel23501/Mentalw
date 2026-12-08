@@ -74,6 +74,7 @@ beforeEach(async () => {
     await db.doc('alerts/al1').set({ patientId: PATIENT_A, doctorId: DOCTOR_A, level: 'high', status: 'open', count: 1 });
     await db.doc('notifications/n1').set({ userId: PATIENT_A, type: 'session_reminder', title: 'Session in 1 hour', read: false });
     await db.doc('reviews/rv1').set({ appointmentId: 'rv1', patientId: PATIENT_A, doctorId: DOCTOR_A, rating: 4, comment: 'helpful' });
+    await db.doc(`clientRecords/${DOCTOR_A}_${PATIENT_A}`).set({ doctorId: DOCTOR_A, patientId: PATIENT_A, goals: [{ id: 'g1', text: 'Sleep', status: 'active' }], safetyPlan: { warningSigns: 'x' } });
     await db.doc('alerts/al2').set({ patientId: PATIENT_B, doctorId: null, level: 'high', status: 'open', count: 1 });
 
     await db.doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).set({ note: 'private note' });
@@ -286,6 +287,27 @@ describe('counsellor verification (step 3.8)', () => {
     await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc(`counsellorVerification/${DOCTOR_A}`).set({ files: [file], submittedAt: 'x', decision: 'pending' }));
     await assertFails(doctorA().doc(`counsellorVerification/${DOCTOR_A}`).update({ decision: 'approved' }));
     await assertSucceeds(doctorA().doc(`counsellorVerification/${DOCTOR_A}`).update({ files: [file, file], submittedAt: 'y' }));
+  });
+});
+
+describe('client records (step 3.9)', () => {
+  const rec = `clientRecords/${DOCTOR_A}_${PATIENT_A}`;
+  test('readable by the counsellor and the client (shared safety plan) only', async () => {
+    await assertSucceeds(doctorA().doc(rec).get());
+    await assertSucceeds(patientA().doc(rec).get());
+    await assertSucceeds(patientA().collection('clientRecords').where('patientId', '==', PATIENT_A).get());
+    await assertSucceeds(admin().doc(rec).get());
+    await assertFails(doctorB().doc(rec).get());
+    await assertFails(patientB().doc(rec).get());
+    await assertFails(doctorB().collection('clientRecords').where('patientId', '==', PATIENT_A).get());
+  });
+  test('only the server writes them (it checks the counsellor works with the client)', async () => {
+    await assertFails(doctorA().doc(rec).update({ goals: [] }));
+    await assertFails(doctorB().doc(`clientRecords/${DOCTOR_B}_${PATIENT_A}`).set({ doctorId: DOCTOR_B, patientId: PATIENT_A, safetyPlan: {} }));
+    await assertFails(patientA().doc(rec).update({ safetyPlan: {} }));
+  });
+  test("a counsellor still cannot read a client's moods directly", async () => {
+    await assertFails(doctorA().doc(`userProfiles/${PATIENT_A}/moods/2026-12-08`).get());
   });
 });
 
