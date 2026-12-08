@@ -1,6 +1,8 @@
 import { db } from '../config/firebase';
 import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
 import { collection, query, where, getDocs, addDoc, onSnapshot, orderBy, increment, serverTimestamp } from 'firebase/firestore';
+import { writeBatch } from 'firebase/firestore';
+import { summarizeAvailability, availableDays } from '../utils/availability';
 
 // Role is not written here: the server sets it (claims + profile copy) in step 1.6.
 export const saveUserProfile = async (user) => {
@@ -269,4 +271,25 @@ export const updateUserProfile = async (userId, data) => {
   if (!userId || !data) return;
   const userRef = doc(db, 'userProfiles', userId);
   await setDoc(userRef, { ...data, updatedAt: new Date().toISOString() }, { merge: true });
+};
+
+// ---------- counsellor availability (step 3.3) ----------
+// counsellors/{doctorId}/availability/weekly holds the weekly hours; the profile keeps a
+// summary (text, working days, session length) for doctor cards and filters.
+
+export const getAvailability = async (doctorId) => {
+  const snap = await getDoc(doc(db, 'counsellors', doctorId, 'availability', 'weekly'));
+  return snap.exists() ? snap.data() : null;
+};
+
+export const saveAvailability = async (doctorId, availability) => {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'counsellors', doctorId, 'availability', 'weekly'), { ...availability, updatedAt: serverTimestamp() });
+  batch.update(doc(db, 'userProfiles', doctorId), {
+    availabilitySummary: summarizeAvailability(availability),
+    availableDays: availableDays(availability),
+    sessionLength: availability.sessionLength,
+    updatedAt: new Date().toISOString(),
+  });
+  await batch.commit();
 };

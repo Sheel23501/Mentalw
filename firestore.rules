@@ -72,6 +72,19 @@ service cloud.firestore {
       }
     }
 
+    // ---------- counsellor availability (step 3.3) ----------
+    // Weekly hours at counsellors/{doctorId}/availability/weekly: readable by signed-in users
+    // (patients need them to book), written only by that counsellor.
+    match /counsellors/{doctorId}/availability/{docId} {
+      allow read: if signedIn();
+      allow create, update: if isOwner(doctorId) && isDoctor() && docId == 'weekly'
+        && request.resource.data.days is map
+        && request.resource.data.sessionLength is int
+        && request.resource.data.sessionLength >= 15 && request.resource.data.sessionLength <= 180
+        && request.resource.data.get('bufferMinutes', 0) is int;
+      allow delete: if false;
+    }
+
     // ---------- appointments ----------
     match /scheduledChats/{appointmentId} {
       allow read: if (signedIn() && (resource.data.patientId == uid() || resource.data.doctorId == uid()))

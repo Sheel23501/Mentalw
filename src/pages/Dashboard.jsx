@@ -526,7 +526,7 @@ const DoctorsTab = ({ doctors, loading, onStartChat, onScheduleChat, unreadCount
                 <span style={{ color: '#9ca3af', fontSize: '12px' }}>{doctor.experience || '—'} yrs</span>
               </div>
               <p style={{ color: '#d1d5db', fontSize: '11px', textAlign: 'center', marginBottom: '18px' }}>
-                {doctor.availability || 'Availability: Unknown'}
+                {doctor.availabilitySummary || doctor.availability || 'Availability: not set yet'}
               </p>
               <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
                 <button onClick={() => onStartChat(doctor)}

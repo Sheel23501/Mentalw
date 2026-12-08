@@ -17,7 +17,8 @@ import {
 } from '../../services/firestore';
 import SessionNotes from '../../components/dashboard/SessionNotes.jsx';
 import RiskAlerts from '../../components/dashboard/RiskAlerts.jsx';
-import { SPECIALISATIONS, LANGUAGES, GENDERS, SESSION_LENGTHS, DEFAULT_SESSION_LENGTH, MAX_BIO_CHARS, cleanList, profileSpecialisations, profileLanguages, profileBio } from '../../config/counsellorProfile';
+import AvailabilityEditor from '../../components/dashboard/AvailabilityEditor.jsx';
+import { SPECIALISATIONS, LANGUAGES, GENDERS, MAX_BIO_CHARS, cleanList, profileSpecialisations, profileLanguages, profileBio } from '../../config/counsellorProfile';
 import VideoCallModal from '../../components/dashboard/VideoCallModal.jsx';
 import { analyzeChatSession } from '../../services/gemini.js';
 import { useSocket } from '../../contexts/SocketContext';
@@ -611,17 +612,17 @@ const ProfileTab = ({ currentUser }) => {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState('');
-  // Step 3.2: structured fields (specialisations[], languages[], gender, sessionLength, bio)
-  // replace the free-text specialization / about. Availability stays free text until 3.3.
+  // Step 3.2: structured fields (specialisations[], languages[], gender, bio) replace the
+  // free-text specialization / about. Step 3.3: session length and weekly hours live in
+  // AvailabilityEditor (counsellors/{id}/availability), replacing the free-text availability.
+  // The old `availability` text is left in Firestore untouched.
   const [form, setForm] = useState({
     displayName: currentUser?.displayName || '',
     specialisations: [],
     languages: [],
     gender: '',
-    sessionLength: DEFAULT_SESSION_LENGTH,
     bio: '',
     experience: '',
-    availability: '',
     phone: '',
     clinic: '',
   });
@@ -642,10 +643,8 @@ const ProfileTab = ({ currentUser }) => {
             specialisations: profileSpecialisations(data),
             languages: profileLanguages(data),
             gender: data.gender || '',
-            sessionLength: Number(data.sessionLength) || DEFAULT_SESSION_LENGTH,
             bio: profileBio(data),
             experience: data.experience || '',
-            availability: data.availability || '',
             phone: data.phone || '',
             clinic: data.clinic || '',
           };
@@ -673,13 +672,11 @@ const ProfileTab = ({ currentUser }) => {
         specialisations,
         languages: cleanList(form.languages),
         gender: form.gender,
-        sessionLength: Number(form.sessionLength) || DEFAULT_SESSION_LENGTH,
         bio,
         // Copies in the old free-text fields, for screens and records that still read them
         specialization: specialisations.join(', '),
         about: bio,
         experience: form.experience,
-        availability: form.availability,
         phone: form.phone,
         clinic: form.clinic,
         updatedAt: new Date().toISOString(),
@@ -732,7 +729,7 @@ const ProfileTab = ({ currentUser }) => {
     <div style={{ marginBottom: '20px' }}>
       <label style={labelStyle}>{label}</label>
       {editing ? (
-        <select value={form[key]} onChange={e => set(key)(key === 'sessionLength' ? Number(e.target.value) : e.target.value)} style={inputStyle}>
+        <select value={form[key]} onChange={e => set(key)(e.target.value)} style={inputStyle}>
           {key === 'gender' && <option value="">Not set</option>}
           {options.map((o) => <option key={o} value={o}>{format(o)}</option>)}
         </select>
@@ -792,15 +789,16 @@ const ProfileTab = ({ currentUser }) => {
           <div>{field('Full Name', 'displayName', 'Dr. John Doe')}</div>
           <div>{field('Years of Experience', 'experience', 'e.g. 8')}</div>
           <div>{select('Gender', 'gender', GENDERS)}</div>
-          <div>{select('Session Length', 'sessionLength', SESSION_LENGTHS, (m) => `${m} minutes`)}</div>
           <div>{field('Phone Number', 'phone', 'e.g. +91 98765 43210')}</div>
           <div>{field('Clinic / Hospital', 'clinic', 'e.g. MindCare Clinic')}</div>
         </div>
         {chips('Specialisations', 'specialisations', SPECIALISATIONS, 'Add another specialisation')}
         {chips('Languages', 'languages', LANGUAGES, 'Add another language')}
-        {field('Availability', 'availability', 'e.g. Mon–Fri, 9AM–5PM')}
         {field('About / Bio', 'bio', 'Describe your background, approach, and expertise...', true)}
       </div>
+
+      {/* eslint-disable-next-line react/prop-types */}
+      <AvailabilityEditor doctorId={currentUser?.uid} initialSessionLength={currentUser?.sessionLength} />
     </div>
   );
 };

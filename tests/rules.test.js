@@ -247,6 +247,24 @@ describe('structured counsellor profile (step 3.2)', () => {
   });
 });
 
+describe('counsellor availability (step 3.3)', () => {
+  const av = { timezone: 'Asia/Kolkata', sessionLength: 50, bufferMinutes: 10, days: { mon: { enabled: true, start: '09:00', end: '17:00', breaks: [] } } };
+  test('a counsellor writes their own weekly hours; any signed-in user reads them', async () => {
+    await assertSucceeds(doctorA().doc(`counsellors/${DOCTOR_A}/availability/weekly`).set(av));
+    await assertSucceeds(patientA().doc(`counsellors/${DOCTOR_A}/availability/weekly`).get());
+    await assertFails(signedOut().doc(`counsellors/${DOCTOR_A}/availability/weekly`).get());
+  });
+  test("nobody else writes them, and bad shapes are refused", async () => {
+    await assertFails(doctorB().doc(`counsellors/${DOCTOR_A}/availability/weekly`).set(av));
+    await assertFails(patientA().doc(`counsellors/${PATIENT_A}/availability/weekly`).set(av));
+    await assertFails(doctorA().doc(`counsellors/${DOCTOR_A}/availability/other`).set(av));
+    await assertFails(doctorA().doc(`counsellors/${DOCTOR_A}/availability/weekly`).set({ ...av, sessionLength: '50' }));
+    await assertFails(doctorA().doc(`counsellors/${DOCTOR_A}/availability/weekly`).set({ ...av, days: 'Mon-Fri' }));
+    await assertSucceeds(doctorA().doc(`counsellors/${DOCTOR_A}/availability/weekly`).set(av));
+    await assertFails(doctorA().doc(`counsellors/${DOCTOR_A}/availability/weekly`).delete());
+  });
+});
+
 describe('scheduledChats (appointments)', () => {
   test('patient books for themselves only', async () => {
     await assertSucceeds(patientA().collection('scheduledChats').add({ patientId: PATIENT_A, doctorId: DOCTOR_B, status: 'Scheduled' }));

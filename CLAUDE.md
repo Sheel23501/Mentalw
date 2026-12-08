@@ -20,6 +20,7 @@ npm run emulators  # Firebase Auth + Firestore emulators (project demo-trucare; 
 npm run make-admin -- <email>        # give a user role admin (needs service account or emulators)
 npm run backfill-claims [-- --apply] # copy pre-1.6 profile roles into claims (dry run by default)
 npm run test:rules # Firestore rules tests on the emulator (tests/rules.test.js, node:test)
+npm run test:unit  # pure unit tests (tests/*.unit.test.js), no emulator
 # emotion service (venv outside iCloud-synced folders, see emotion_service/README.md)
 cd emotion_service && ~/.venvs/trucare-emotion/bin/python app.py   # http://127.0.0.1:8001
 ```
@@ -32,7 +33,7 @@ Role = Auth custom claim `role` (`patient` | `doctor` (+ `status: pending|approv
 `firestore.rules`, loaded by the emulator via `firebase.json`. Rules are not filters: every query must constrain to what the user may read (e.g. chat reports by `patientId` **and** `doctorId`). Clients can't write `role`, `approvalStatus`, `roleUpdatedAt`. When adding a collection or query, add its rule and a test in `tests/rules.test.js`, then run `npm run test:rules`.
 
 ## Firestore collections in use
-`userProfiles/{uid}` (+ `moods/{date}`, `emotionScores/{id}` server-only since 2.4), `scheduledChats`, `chats/{doctorId_patientId}/messages`, `chat_reports`, `alerts` (server-written, step 2.5), `mental_health_test_results`, `users/{doctorId}/patients/{patientId}/notes/{sessionId}`. Never rename or move these; add fields and new collections instead.
+`userProfiles/{uid}` (+ `moods/{date}`, `emotionScores/{id}` server-only since 2.4), `scheduledChats`, `chats/{doctorId_patientId}/messages`, `chat_reports`, `alerts` (server-written, step 2.5), `mental_health_test_results`, `users/{doctorId}/patients/{patientId}/notes/{sessionId}`, `counsellors/{doctorId}/availability/weekly` (3.3). Never rename or move these; add fields and new collections instead.
 
 ## Rules
 - **Never commit secrets.** No real keys in code, no `.env` files in git, no secrets in logs. Keys found in history must be rotated.
