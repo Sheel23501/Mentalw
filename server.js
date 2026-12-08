@@ -35,6 +35,7 @@ process.on('unhandledRejection', (reason) => {
 // Imported after dotenv so server/auth.js sees FIREBASE_* from .env.
 const { requireAuth, socketAuth, describeAuth } = await import('./server/auth.js');
 const { registerRole, RoleError } = await import('./server/roles.js');
+const { analyzeText, describeEmotionService, EmotionServiceError, MAX_TEXT_CHARS } = await import('./server/emotion.js');
 
 // ============== CORS ==============
 // Allowed browser origins: ALLOWED_ORIGINS (comma-separated, e.g. https://app.example.org)
@@ -92,6 +93,16 @@ const aiLimiter = rateLimit({
 app.use('/api', apiLimiter);
 app.use('/api', requireAuth); // every /api route needs a Firebase ID token
 app.use('/api/ai', aiLimiter);
+// Per signed-in user for emotion scoring (one call per chat message, step 2.3)
+const emotionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: perMinute('EMOTION_RATE_LIMIT_PER_MIN', 60),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.uid || ipKeyGenerator(req.ip),
+  message: rateLimited,
+});
+app.use('/api/emotion', emotionLimiter);
 
 // Twilio credentials - keep these server-side only!
 const TWILIO_ACCOUNT_SID = process.env.TWILIO_ACCOUNT_SID || '';
@@ -102,8 +113,7 @@ const twilio_client = twilio(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN);
 
 // Hugging Face config
 const HUGGINGFACE_API_KEY = process.env.HUGGINGFACE_API_KEY || '';
-const HF_TOKEN = process.env.HF_TOKEN || HUGGINGFACE_API_KEY;
-const HF_TEXT_MODEL = process.env.HF_TEXT_MODEL || 'SamLowe/roberta-base-go_emotions';
+const HF_TOKEN = process.env.HF_TOKEN || HUGGINGFACE_API_KEY; // used by /api/hf/chat
 
 // Track active call rooms in memory (for demo; use database in production)
 const activeRooms = new Map();
@@ -634,7 +644,7 @@ httpServer.listen(PORT, () => {
   console.log('  POST /api/twilio/token - Generate video call token');
   console.log('  POST /api/twilio/rooms - List active rooms');
   console.log('  GET /api/twilio/rooms/:roomSid/participants - List room participants');
-  console.log('  POST /api/emotion/text - Analyze emotions from text (Hugging Face)');
+  console.log('  POST /api/emotion/text - Emotion + risk for one message (proxy to the emotion service)');
   console.log('  POST /api/auth/register - Set the caller\'s role claim (patient | doctor)');
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
@@ -642,50 +652,32 @@ httpServer.listen(PORT, () => {
   console.log(`🔐 ${describeAuth()}; all /api routes and sockets require a Firebase ID token`);
   console.log(ALLOWED_ORIGINS.length ? `🌐 ALLOWED_ORIGINS: ${ALLOWED_ORIGINS.join(', ')} (+ localhost)` : '🌐 CORS: localhost only (set ALLOWED_ORIGINS for production)');
   console.log(isGeminiConfigured() ? '🤖 Gemini: configured' : '⚠️  Gemini: GEMINI_API_KEY not set — /api/ai/* will return 503');
-  if (HF_TOKEN) {
-    console.log(`HF text model: ${HF_TEXT_MODEL}`);
-  }
+  describeEmotionService().then((line) => console.log(line));
 });
 
 /**
- * POST /api/emotion/text
- * Body: { text: string, model?: string }
- * Uses Hugging Face text-classification model to detect emotion.
+ * POST /api/emotion/text  (step 2.3: proxy to the emotion service)
+ * Body: { text: string }
+ * Response: { success, emotions, top, risk, keywords_hit, risk_reason, provider, model,
+ *             latency_ms, model_error, candidates }   (candidates = emotions, old field name)
+ * 400 bad text, 503 EMOTION_UNAVAILABLE when the service is down or slow.
  */
 app.post('/api/emotion/text', async (req, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  if (!text) return res.status(400).json({ success: false, code: 'INVALID_TEXT', error: 'text is required' });
+  if (text.length > MAX_TEXT_CHARS) {
+    return res.status(400).json({ success: false, code: 'INVALID_TEXT', error: `text is longer than ${MAX_TEXT_CHARS} characters` });
+  }
   try {
-    const { text, model } = req.body || {};
-    if (!text || typeof text !== 'string') {
-      return res.status(400).json({ success: false, error: 'Missing required field: text' });
+    const result = await analyzeText(text);
+    return res.json({ success: true, ...result, candidates: result.emotions });
+  } catch (err) {
+    if (err instanceof EmotionServiceError) {
+      if (err.status !== 400) console.warn('emotion service:', err.message);
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
     }
-    if (!HF_TOKEN) {
-      return res.status(500).json({ success: false, error: 'Missing HF_TOKEN or HUGGINGFACE_API_KEY' });
-    }
-    const modelName = model || HF_TEXT_MODEL;
-
-    const resp = await fetch(`https://router.huggingface.co/hf-inference/models/${encodeURIComponent(modelName)}` , {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${HF_TOKEN}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ inputs: text })
-    });
-
-    const data = await resp.json();
-    if (!resp.ok) {
-      return res.status(resp.status).json({ success: false, error: data?.error || 'Hugging Face inference failed' });
-    }
-
-    // HF text-classification can return [{label, score}, ...] or [[{label, score}, ...]]
-    const arr = Array.isArray(data) ? data : [];
-    const candidates = Array.isArray(arr[0]) ? arr[0] : arr;
-    const top = candidates && candidates.length ? candidates.reduce((a, b) => (a.score >= b.score ? a : b)) : null;
-
-    return res.json({ success: true, model: modelName, candidates, top });
-  } catch (error) {
-    console.error('Error in /api/emotion/text:', error);
-    res.status(500).json({ success: false, error: error.message });
+    console.error('Error in /api/emotion/text:', err?.message || err);
+    return res.status(500).json({ success: false, code: 'EMOTION_FAILED', error: 'Emotion analysis failed' });
   }
 });
 
