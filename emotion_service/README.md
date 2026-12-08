@@ -24,18 +24,39 @@ directly, so it listens on `127.0.0.1` by default.
 {
   "emotions": [{"label": "sadness", "score": 0.664}, {"label": "disappointment", "score": 0.412}, "... all 28, highest first"],
   "top": {"label": "sadness", "score": 0.664},
+  "risk": "medium",
+  "keywords_hit": [],
+  "risk_reason": "sadness 0.66 >= 0.4",
   "provider": "local",
   "model": "SamLowe/roberta-base-go_emotions",
-  "latency_ms": 26.5
+  "latency_ms": 26.5,
+  "model_error": null
 }
 ```
+
+### Risk (step 2.2)
+
+| Risk | Rule (thresholds in `risk_config.py`) |
+|---|---|
+| `high` | any crisis keyword (`keywords.py`), or grief ≥ 0.5, sadness ≥ 0.7, remorse ≥ 0.7 |
+| `medium` | sadness, grief, remorse, fear, nervousness, disappointment, anger, disgust or embarrassment ≥ 0.4 |
+| `low` | otherwise |
+
+Crisis keywords cover English, romanised Hindi (Hinglish) and Hindi in Devanagari. Negated
+phrases still count ("I'd never kill myself"): recall comes first. The keyword lists still need a
+review by a counsellor and native Hindi speakers. The model only understands English, so for
+Hindi or Hinglish text the keywords carry the risk.
+
+If the model is unavailable, a message with a crisis keyword still returns `200` with
+`risk: "high"`, empty `emotions` and the problem in `model_error`; anything else returns the
+error (never a false `low`).
 
 | Status | When |
 |---|---|
 | 400 | `text` empty or longer than `EMOTION_MAX_CHARS` |
 | 422 | body has no `text` string |
 | 502 | Hugging Face API failed (`hf` provider) |
-| 503 | model not loaded / `hf` without a token |
+| 503 | model not loaded / `hf` without a token (unless a crisis keyword hit: then 200, high) |
 
 Text longer than the model's 512-token limit is truncated, not rejected.
 
@@ -54,6 +75,13 @@ curl -s -X POST localhost:8001/analyze -H 'Content-Type: application/json' -d '{
 
 The first start downloads the model (~500 MB) to `~/.cache/huggingface`. Startup runs one
 warm-up inference, so the first real request is fast (~30 ms on an M-series CPU, ~160 ms first call).
+
+## Tests
+
+```bash
+cd emotion_service
+~/.venvs/trucare-emotion/bin/python -m pytest      # 67 tests; the real-model ones skip if the model isn't cached
+```
 
 ## Docker
 

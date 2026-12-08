@@ -3,7 +3,9 @@
 TruCare NGO has no AI and no emotion detection: never call this service from it.
 
 GET  /health   -> {"status", "ready", "provider", "model", "error"}
-POST /analyze  {"text": "..."} -> {"emotions": [{"label", "score"}...], "top", "provider", "model", "latency_ms"}
+POST /analyze  {"text": "..."} -> {"emotions": [{"label", "score"}...], "top", "risk", "keywords_hit",
+                                    "risk_reason", "provider", "model", "latency_ms", "model_error"}
+Risk (step 2.2): risk.py, thresholds in risk_config.py, crisis keywords in keywords.py.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ from pydantic import BaseModel
 
 import config
 from providers import ProviderError, make_provider
+from risk import assess
 
 log = logging.getLogger("emotion_service")
 state: dict = {"provider": None, "error": None}
@@ -66,21 +69,32 @@ def analyze(body: AnalyzeRequest):
     if len(text) > config.MAX_CHARS:
         raise HTTPException(status_code=400, detail=f"text is longer than {config.MAX_CHARS} characters")
     provider = state["provider"]
-    if provider is None:
-        raise HTTPException(status_code=503, detail=f"emotion model not available: {state['error']}")
-
     started = time.perf_counter()
-    try:
-        emotions = provider.analyze(text)
-    except ProviderError as err:
-        raise HTTPException(status_code=err.status, detail=str(err)) from err
+    emotions, model_error, status = None, None, 503
+    if provider is None:
+        model_error = f"emotion model not available: {state['error']}"
+    else:
+        try:
+            emotions = provider.analyze(text)
+        except ProviderError as err:
+            model_error, status = str(err), err.status
+
+    result = assess(text, emotions)
+    if emotions is None and result["risk"] != "high":
+        # Without the model only a keyword hit can be trusted; never report a false "low"
+        raise HTTPException(status_code=status, detail=model_error)
+    if emotions is None:
+        result["risk_reason"] += " (emotion model unavailable; keywords only)"
+
     latency_ms = round((time.perf_counter() - started) * 1000, 1)
     return {
-        "emotions": emotions,
+        "emotions": emotions or [],
         "top": emotions[0] if emotions else None,
-        "provider": provider.name,
-        "model": provider.model,
+        **result,
+        "provider": provider.name if provider else config.PROVIDER,
+        "model": provider.model if provider else config.MODEL,
         "latency_ms": latency_ms,
+        "model_error": model_error,
     }
 
 
