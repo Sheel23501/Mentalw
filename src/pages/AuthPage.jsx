@@ -57,6 +57,13 @@ function AuthPage() {
     try {
       await requestRole(user, userType, inviteCode.trim() || null);
     } catch (err) {
+      // An admin has no role button; signing in with Patient/Doctor selected is a ROLE_CONFLICT
+      // against the existing admin claim. Let them through to the admin panel (step 5.3).
+      if (err.code === 'ROLE_CONFLICT' && err.role === 'admin') {
+        await saveUserProfile(user);
+        window.location.reload();
+        return;
+      }
       setError(err.code === 'ROLE_CONFLICT' ? ROLE_CONFLICT_MESSAGE
         : err.code === 'INVITE_INVALID' ? 'That invite code is not valid. Check it with your institution, or leave it blank.'
           : err.code === 'ORG_CONFLICT' ? 'This account already belongs to another organisation. Leave the invite code blank to sign in.'

@@ -13,6 +13,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { chatWithCompanion, analyzeChatSession, isConfigured as isGeminiConfigured, GeminiError } from './server/ai.js';
 import { isChatId, saveExchange } from './server/aiChats.js';
 import { startHandoff, HANDOFF_REASONS } from './server/handoff.js';
+import * as admin from './server/admin.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import cron from 'node-cron';
 
@@ -678,6 +679,7 @@ httpServer.listen(PORT, () => {
   console.log('  POST /api/auth/register - Set the caller\'s role claim (patient | doctor)');
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
   console.log('  POST /api/handoff - Talk to a human: counsellor, earliest slot, alert');
+  console.log('  GET/POST /api/admin/* - Platform admin panel (admins only, step 5.3)');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
   console.log('  POST /api/hf/chat - Hugging Face Router (OpenAI-compatible) chat completions');
   console.log(`🔐 ${describeAuth()}; all /api routes and sockets require a Firebase ID token`);
@@ -753,6 +755,73 @@ const requireAdminApis = (res) => {
   res.status(503).json({ success: false, code: 'BOOKING_UNAVAILABLE', error: 'Booking service is not configured on the server' });
   return false;
 };
+
+// Step 5.3: platform-admin routes. The role claim is verified in requireAuth; this refuses
+// everyone else before any admin logic runs.
+const requireAdmin = (req, res, next) => {
+  if (!requireAdminApis(res)) return undefined;
+  if (req.user.role !== 'admin') return res.status(403).json({ success: false, code: 'ADMIN_ONLY', error: 'Admins only' });
+  return next();
+};
+const sendAdminError = (res, err, what) => {
+  if (err instanceof RoleError) return res.status(err.status).json({ success: false, code: err.code, error: err.message, ...err.extra });
+  console.error(`${what} failed:`, err?.message || err);
+  return res.status(500).json({ success: false, error: `${what} failed. Please try again.` });
+};
+const asBool = (v) => v === true || v === 'true' || v === 1 || v === '1';
+
+/**
+ * Platform admin API (step 5.3). All under requireAdmin.
+ *   GET  /api/admin/overview                       analytics (totals + weekly counts)
+ *   GET  /api/admin/counsellors/pending            pending counsellors + credential paths
+ *   POST /api/admin/counsellors/:uid/decision      { approve: bool }
+ *   GET  /api/admin/users?role=&orgId=&search=      users (merges Auth disabled flag)
+ *   POST /api/admin/users/:uid/role                 { role }
+ *   POST /api/admin/users/:uid/disabled            { disabled: bool }
+ *   GET  /api/admin/bookings                        recent bookings (all orgs)
+ *   GET  /api/admin/reviews                         reviews (for moderation)
+ *   POST /api/admin/reviews/:id/hide                hide a review and correct the average
+ */
+app.get('/api/admin/overview', requireAdmin, async (req, res) => {
+  try { return res.json({ success: true, ...(await admin.analytics({ weeks: 8 })) }); }
+  catch (err) { return sendAdminError(res, err, 'Loading analytics'); }
+});
+app.get('/api/admin/counsellors/pending', requireAdmin, async (req, res) => {
+  try { return res.json({ success: true, counsellors: await admin.listPendingCounsellors() }); }
+  catch (err) { return sendAdminError(res, err, 'Loading pending counsellors'); }
+});
+app.post('/api/admin/counsellors/:uid/decision', requireAdmin, async (req, res) => {
+  if (!isDocId(req.params.uid)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Bad user id' });
+  try { return res.json({ success: true, ...(await admin.decideCounsellor(req.user, req.params.uid, asBool(req.body?.approve))) }); }
+  catch (err) { return sendAdminError(res, err, 'Updating the counsellor'); }
+});
+app.get('/api/admin/users', requireAdmin, async (req, res) => {
+  try { return res.json({ success: true, users: await admin.listUsers({ role: req.query.role || null, orgId: req.query.orgId !== undefined ? (req.query.orgId || null) : undefined, search: req.query.search || null }) }); }
+  catch (err) { return sendAdminError(res, err, 'Loading users'); }
+});
+app.post('/api/admin/users/:uid/role', requireAdmin, async (req, res) => {
+  if (!isDocId(req.params.uid)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Bad user id' });
+  try { return res.json({ success: true, ...(await admin.changeUserRole(req.user, req.params.uid, req.body?.role)) }); }
+  catch (err) { return sendAdminError(res, err, 'Changing the role'); }
+});
+app.post('/api/admin/users/:uid/disabled', requireAdmin, async (req, res) => {
+  if (!isDocId(req.params.uid)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Bad user id' });
+  try { return res.json({ success: true, ...(await admin.setUserDisabled(req.user, req.params.uid, asBool(req.body?.disabled))) }); }
+  catch (err) { return sendAdminError(res, err, 'Updating the account'); }
+});
+app.get('/api/admin/bookings', requireAdmin, async (req, res) => {
+  try { return res.json({ success: true, bookings: await admin.listBookings({}) }); }
+  catch (err) { return sendAdminError(res, err, 'Loading bookings'); }
+});
+app.get('/api/admin/reviews', requireAdmin, async (req, res) => {
+  try { return res.json({ success: true, reviews: await admin.listReviews({}) }); }
+  catch (err) { return sendAdminError(res, err, 'Loading reviews'); }
+});
+app.post('/api/admin/reviews/:id/hide', requireAdmin, async (req, res) => {
+  if (!isDocId(req.params.id)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Bad review id' });
+  try { return res.json({ success: true, ...(await admin.hideReview(req.user, req.params.id)) }); }
+  catch (err) { return sendAdminError(res, err, 'Hiding the review'); }
+});
 
 app.get('/api/counsellors/free-this-week', async (req, res) => {
   if (!requireAdminApis(res)) return;

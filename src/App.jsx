@@ -13,6 +13,7 @@ import DoctorDashboard from './pages/Dashboard/DoctorDashboard.jsx';
 import ChatPage from './pages/Dashboard/ChatPage.jsx';
 import MentalHealthTest from './pages/Dashboard/MentalHealthTest.jsx';
 import AIChat from './pages/AIChat.jsx';
+import AdminPanel from './pages/AdminPanel.jsx';
 
 // Basic placeholder components to avoid errors for now
 const Login = () => <div>Login Page</div>;
@@ -35,7 +36,9 @@ const ProtectedRoute = ({ children, requiredRole }) => {
     if (userRole === 'patient') {
       return <Navigate to="/dashboard" replace />;
     }
-    // admin: no admin dashboard yet (later phase)
+    if (userRole === 'admin') {
+      return <Navigate to="/admin" replace />;
+    }
     return <Navigate to="/" replace />;
   }
 
@@ -97,6 +100,16 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <AIChat />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Platform admin panel (step 5.3) */}
+              <Route
+                path="/admin"
+                element={
+                  <ProtectedRoute requiredRole="admin">
+                    <AdminPanel />
                   </ProtectedRoute>
                 }
               />
