@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { FaComments, FaCalendarAlt, FaStar, FaVideo, FaClock, FaCheckCircle, FaTimesCircle, FaTh, FaUserMd, FaClipboardList, FaUser, FaSignOutAlt, FaEdit, FaSave, FaRobot, FaBook } from 'react-icons/fa';
+import { FaComments, FaCalendarAlt, FaStar, FaVideo, FaClock, FaCheckCircle, FaTimesCircle, FaTh, FaUserMd, FaClipboardList, FaUser, FaSignOutAlt, FaEdit, FaSave, FaRobot, FaBook, FaSpa } from 'react-icons/fa';
 import { BsInfoCircle } from 'react-icons/bs';
 import { getAllDoctors, createOrGetChat, sendMessageToChat, listenForChatMessages, listenForChatDocChanges, resetUnreadCount, getChatDocument, getScheduledAppointmentsForPatient, getUserProfile, updateUserProfile } from '../services/firestore';
 import MoodTracker from '../components/dashboard/MoodTracker.jsx';
@@ -20,6 +20,7 @@ import SessionReview from '../components/dashboard/SessionReview.jsx';
 import MySafetyPlan from '../components/dashboard/MySafetyPlan.jsx';
 import MoodChart from '../components/dashboard/MoodChart.jsx';
 import JournalTab from '../components/dashboard/JournalTab.jsx';
+import SelfHelpTab from '../components/dashboard/SelfHelpTab.jsx';
 import NotificationBell from '../components/dashboard/NotificationBell.jsx';
 import { istInstant, toMinutes } from '../utils/availability';
 
@@ -30,6 +31,7 @@ const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, on
     { id: 'doctors', label: 'Available Doctors', icon: <FaUserMd /> },
     { id: 'tests', label: 'Tests', icon: <FaClipboardList /> },
     { id: 'journal', label: 'Journal', icon: <FaBook /> },
+    { id: 'self-help', label: 'Self-help', icon: <FaSpa /> },
     { id: 'profile', label: 'Profile', icon: <FaUser /> },
   ];
 
@@ -1163,6 +1165,7 @@ const Dashboard = () => {
     doctors: { subtitle: 'Care Team', title: 'Available Doctors', desc: 'Connect with our mental health professionals.' },
     tests: { subtitle: 'Assessments', title: 'Mental Health Tests', desc: 'Take assessments to track your mental wellbeing.' },
     journal: { subtitle: 'Between sessions', title: 'My Journal', desc: 'Write down your thoughts. Private unless you share an entry with your counsellor.' },
+    'self-help': { subtitle: 'Between sessions', title: 'Self-help Library', desc: 'Breathing, grounding and short reads for difficult moments.' },
     profile: { subtitle: 'Account', title: 'Profile Settings', desc: 'View and update your personal information.' },
     'ai-chat': { subtitle: 'AI Support', title: 'AI Wellness Companion', desc: 'Chat with your AI assistant for immediate support.' },
   };
@@ -1234,6 +1237,7 @@ const Dashboard = () => {
           {activeTab === 'tests' && (
             <MentalHealthTest />
           )}
+          {activeTab === 'self-help' && <SelfHelpTab />}
           {activeTab === 'journal' && (
             <JournalTab userId={currentUser?.uid} counsellors={myCounsellors} />
           )}
