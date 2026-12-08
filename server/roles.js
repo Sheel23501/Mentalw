@@ -1,0 +1,113 @@
+// Server-set roles (step 1.6).
+// The role lives in the user's Firebase Auth custom claims, which only the server
+// (Admin SDK) can write. userProfiles/{uid}.role is kept in step as a copy so the
+// existing doctor/patient list queries keep working, but it is never trusted for access.
+//
+// Claims:   { role: 'patient' }
+//           { role: 'doctor', status: 'pending' | 'approved' }
+//           { role: 'admin' }                      (only via scripts/make-admin.js)
+// Profile:  role, and for doctors approvalStatus (same value as the status claim)
+
+import { adminAuth, adminDb, adminApisAvailable } from './firebaseAdmin.js';
+
+export const SELF_SERVICE_ROLES = ['patient', 'doctor'];
+export const ALL_ROLES = ['patient', 'doctor', 'admin'];
+const PROFILES = 'userProfiles';
+
+export class RoleError extends Error {
+  constructor(message, status, code, extra = {}) {
+    super(message);
+    this.name = 'RoleError';
+    this.status = status;
+    this.code = code;
+    this.extra = extra;
+  }
+}
+
+// Admin API calls fail like this when neither a service account nor the emulators are set up
+export const isCredentialError = (err) => {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '');
+  return code.startsWith('app/') || /credential|metadata|access token|ENOTFOUND|EAI_AGAIN/i.test(msg);
+};
+
+const SERVICE_UNAVAILABLE = () => new RoleError('Role service is not configured on the server', 503, 'ROLE_SERVICE_UNAVAILABLE');
+
+const assertAdminApis = () => {
+  if (!adminApisAvailable()) throw SERVICE_UNAVAILABLE();
+};
+
+const wrapAdminError = (err) => {
+  if (err instanceof RoleError) return err;
+  if (isCredentialError(err)) return SERVICE_UNAVAILABLE();
+  return err;
+};
+
+/**
+ * Write the role to the user's claims (keeping any other claims) and copy it to the profile.
+ * Used by the register route and by the scripts. Claims are written first: they are the source of truth.
+ */
+export const setRole = async (uid, role, status = null) => {
+  if (!ALL_ROLES.includes(role)) throw new RoleError(`unknown role ${role}`, 400, 'ROLE_INVALID');
+  assertAdminApis();
+  const user = await adminAuth().getUser(uid);
+  const { role: _oldRole, status: _oldStatus, ...otherClaims } = user.customClaims || {};
+  const claims = { ...otherClaims, role, ...(role === 'doctor' ? { status: status || 'pending' } : {}) };
+  await adminAuth().setCustomUserClaims(uid, claims);
+
+  const profile = { role, roleUpdatedAt: new Date().toISOString() };
+  if (role === 'doctor') profile.approvalStatus = claims.status;
+  await adminDb().collection(PROFILES).doc(uid).set(profile, { merge: true });
+  return { role, status: claims.status || null, previous: { role: _oldRole || null, status: _oldStatus || null } };
+};
+
+/**
+ * POST /api/auth/register logic.
+ * - Claim already set: return it. A different requested role is a 409 (roles are never changed here).
+ * - No claim, profile has patient/doctor (account from before step 1.6): migrate that role.
+ *   A legacy doctor migrated this way gets status 'pending'; scripts/backfill-claims.js
+ *   is the reviewed path that marks existing doctors 'approved'.
+ * - No claim, no profile role: grant the requested role (patient, or doctor + pending).
+ * - Nothing requested and nothing to migrate: { role: null } and no change (sign-up still in progress).
+ * @param {string} uid verified uid from requireAuth
+ * @param {string|null} requestedRole
+ */
+export const registerRole = async (uid, requestedRole = null) => {
+  if (requestedRole !== null && !SELF_SERVICE_ROLES.includes(requestedRole)) {
+    throw new RoleError('role must be patient or doctor', 400, 'ROLE_INVALID');
+  }
+  assertAdminApis();
+  try {
+    const user = await adminAuth().getUser(uid);
+    const claims = user.customClaims || {};
+    if (claims.role) {
+      if (requestedRole && requestedRole !== claims.role) {
+        throw new RoleError('This account is already registered with a different role', 409, 'ROLE_CONFLICT', { role: claims.role });
+      }
+      return { role: claims.role, status: claims.status || null, changed: false };
+    }
+
+    const snap = await adminDb().collection(PROFILES).doc(uid).get();
+    const legacyRole = snap.exists ? snap.get('role') : undefined;
+
+    let role;
+    let source;
+    if (SELF_SERVICE_ROLES.includes(legacyRole)) {
+      if (requestedRole && requestedRole !== legacyRole) {
+        throw new RoleError('This account is already registered with a different role', 409, 'ROLE_CONFLICT', { role: legacyRole });
+      }
+      role = legacyRole;
+      source = 'profile';
+    } else if (requestedRole) {
+      role = requestedRole;
+      source = 'request';
+    } else {
+      return { role: null, status: null, changed: false };
+    }
+
+    const result = await setRole(uid, role, role === 'doctor' ? 'pending' : null);
+    return { role: result.role, status: result.status, changed: true, source };
+  } catch (err) {
+    throw wrapAdminError(err);
+  }
+};

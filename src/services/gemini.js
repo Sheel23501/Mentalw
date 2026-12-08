@@ -4,21 +4,10 @@
 // shapes are unchanged from the previous browser-side implementation.
 
 import { auth } from '../config/firebase';
-
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-const apiUrl = (p) => `${API_BASE_URL}${p}`;
+import { apiUrl, authHeaders as userAuthHeaders } from './api.js';
 
 // Firebase ID token of the signed-in user; the server verifies it (step 1.5)
-const authHeaders = async () => {
-  const user = auth.currentUser;
-  if (!user) return {};
-  try {
-    return { Authorization: `Bearer ${await user.getIdToken()}` };
-  } catch (err) {
-    console.error('Could not get sign-in token:', err?.code || err);
-    return {};
-  }
-};
+const authHeaders = () => userAuthHeaders(auth.currentUser);
 
 // ============== CONVERSATION TRACKING (Stress-Based Escalation) ==============
 // Kept client-side for now; replaced by rolling risk from the emotion service in step 2.5.

@@ -8,7 +8,10 @@
     "server": "node server.js",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "emulators": "firebase emulators:start --project demo-trucare",
+    "make-admin": "node scripts/make-admin.js",
+    "backfill-claims": "node scripts/backfill-claims.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

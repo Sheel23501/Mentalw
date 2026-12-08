@@ -2,7 +2,8 @@ import { db } from '../config/firebase';
 import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
 import { collection, query, where, getDocs, addDoc, onSnapshot, orderBy, increment } from 'firebase/firestore';
 
-export const saveUserProfile = async (user, role) => {
+// Role is not written here: the server sets it (claims + profile copy) in step 1.6.
+export const saveUserProfile = async (user) => {
   if (!user) return;
   const userRef = doc(db, 'userProfiles', user.uid);
   const data = {
@@ -10,7 +11,6 @@ export const saveUserProfile = async (user, role) => {
     phoneNumber: user.phoneNumber || '',
     displayName: user.displayName || '',
     photoURL: user.photoURL || '',
-    role: role || 'patient',
     lastLogin: new Date().toISOString(),
     createdAt: new Date().toISOString(),
     emailVerified: user.emailVerified || false,

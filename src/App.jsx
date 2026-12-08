@@ -22,7 +22,8 @@ const Signup = () => <div>Signup Page</div>;
 const ProtectedRoute = ({ children, requiredRole }) => {
   const { currentUser, userRole } = useAuth();
   
-  if (!currentUser) {
+  // No role yet means sign-up is not finished: back to the sign-in page
+  if (!currentUser || !userRole) {
     return <Navigate to="/login" replace />;
   }
 
@@ -31,7 +32,11 @@ const ProtectedRoute = ({ children, requiredRole }) => {
     if (userRole === 'doctor') {
       return <Navigate to="/dashboard/doctor" replace />;
     }
-    return <Navigate to="/dashboard" replace />;
+    if (userRole === 'patient') {
+      return <Navigate to="/dashboard" replace />;
+    }
+    // admin: no admin dashboard yet (later phase)
+    return <Navigate to="/" replace />;
   }
 
   return children;

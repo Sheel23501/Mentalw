@@ -5,6 +5,7 @@ import {
   RecaptchaVerifier,
   GoogleAuthProvider,
   signInWithPopup,
+  signOut,
 } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
@@ -14,6 +15,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { storage } from '../config/firebase';
 import { ref, uploadBytes } from 'firebase/storage';
 import { saveUserProfile, isEmailRoleConflict } from '../services/firestore';
+import { requestRole } from '../services/roles.js';
 
 function AuthPage() {
   const [method, setMethod] = useState('phone');
@@ -26,13 +28,32 @@ function AuthPage() {
   const [confirmationResultObj, setConfirmationResultObj] = useState(null); 
 
   const navigate = useNavigate();
-  const { currentUser } = useAuth();
+  const { currentUser, userRole } = useAuth();
 
+  // Leave the page only once the role is known (set by the server, step 1.6)
   useEffect(() => {
-    if (currentUser) {
+    if (currentUser && userRole) {
       navigate('/dashboard');
     }
-  }, [currentUser, navigate]);
+  }, [currentUser, userRole, navigate]);
+
+  const ROLE_CONFLICT_MESSAGE = 'This email is already registered with a different role. Please use the correct role or a different email.';
+
+  // After Firebase sign-in: ask the server for the chosen role, then save the profile.
+  // On failure the user is signed out again so the next attempt starts clean.
+  const finishSignIn = async (user) => {
+    try {
+      await requestRole(user, userType);
+    } catch (err) {
+      setError(err.code === 'ROLE_CONFLICT' ? ROLE_CONFLICT_MESSAGE : err.message);
+      console.error('Role request failed:', err.code || err.message);
+      await signOut(auth);
+      return;
+    }
+    await saveUserProfile(user);
+    // Force reload to ensure AuthContext picks up the new role claim
+    window.location.reload();
+  };
 
   useEffect(() => {
     const handleScrollOnMobile = () => {
@@ -99,18 +120,10 @@ function AuthPage() {
         // Check for email-role conflict
         const conflict = await isEmailRoleConflict(result.user.email, userType);
         if (conflict) {
-          setError('This email is already registered with a different role. Please use the correct role or a different email.');
+          setError(ROLE_CONFLICT_MESSAGE);
           return;
         }
-        await saveUserProfile(result.user, userType);
-        // Force reload to ensure AuthContext picks up new userRole
-        window.location.reload();
-        // Redirect based on user type (handled after reload)
-        // if (userType === 'doctor') {
-        //   navigate('/dashboard/doctor');
-        // } else {
-        //   navigate('/dashboard');
-        // }
+        await finishSignIn(result.user);
       } else {
         setError("Please send OTP first.");
       }
@@ -128,18 +141,10 @@ function AuthPage() {
       // Check for email-role conflict
       const conflict = await isEmailRoleConflict(result.user.email, userType);
       if (conflict) {
-        setError('This email is already registered with a different role. Please use the correct role or a different email.');
+        setError(ROLE_CONFLICT_MESSAGE);
         return;
       }
-      await saveUserProfile(result.user, userType);
-      // Force reload to ensure AuthContext picks up new userRole
-      window.location.reload();
-      // Redirect based on user type (handled after reload)
-      // if (userType === 'doctor') {
-      //   navigate('/dashboard/doctor');
-      // } else {
-      //   navigate('/dashboard');
-      // }
+      await finishSignIn(result.user);
     } catch (error) {
       setError(error.message);
       console.error('Google auth error:', error);
@@ -151,8 +156,8 @@ function AuthPage() {
     setUserType(type);
   };
 
-  // If currentUser exists, don't render the auth page to prevent flickering before redirect
-  if (currentUser) {
+  // If the user is fully signed in, don't render the auth page to prevent flickering before redirect
+  if (currentUser && userRole) {
       return null;
   }
 

@@ -2,37 +2,13 @@
 // Verifies Firebase ID tokens with the Admin SDK and exposes:
 //   requireAuth  - Express middleware: 401 unless a valid "Authorization: Bearer <idToken>" is present
 //   socketAuth   - Socket.IO middleware: rejects the handshake unless auth.token is a valid ID token
-// Credentials: FIREBASE_SERVICE_ACCOUNT_PATH (a service-account JSON file) when available.
-// Without it the SDK is initialised with the project id only, which is enough to verify
-// ID tokens against Google's public keys (no Firestore/Auth admin calls are made here).
-// Tokens are never logged.
+// Admin SDK setup lives in server/firebaseAdmin.js. Tokens are never logged.
 
-import fs from 'fs';
-import { initializeApp, cert, getApps } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import { adminAuth, describeAdmin } from './firebaseAdmin.js';
 
-const DEFAULT_PROJECT_ID = 'trucare-76365'; // not a secret; same fallback as src/config/firebase.js
+export const describeAuth = describeAdmin;
 
-const projectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || DEFAULT_PROJECT_ID;
-const serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH || '';
-
-let credentialSource = 'project id only';
-if (getApps().length === 0) {
-  let credential;
-  if (serviceAccountPath) {
-    try {
-      credential = cert(JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8')));
-      credentialSource = 'service account file';
-    } catch (err) {
-      console.warn(`⚠️  Could not load FIREBASE_SERVICE_ACCOUNT_PATH (${err.code || err.message}); verifying tokens with project id only`);
-    }
-  }
-  initializeApp(credential ? { credential, projectId } : { projectId });
-}
-
-export const describeAuth = () => `Firebase Admin: project ${projectId} (${credentialSource})`;
-
-export const verifyIdToken = (token) => getAuth().verifyIdToken(token);
+export const verifyIdToken = (token) => adminAuth().verifyIdToken(token);
 
 const extractBearer = (header) => {
   if (typeof header !== 'string') return null;

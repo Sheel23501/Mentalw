@@ -16,8 +16,14 @@ npm run dev        # Vite on http://localhost:5173, proxies /api -> :4000
 npm run server     # node server.js on :4000 (Socket.IO + API)
 npm run build      # production build to dist/
 npm run lint       # eslint (baseline counts in NOTES.md)
+npm run emulators  # Firebase Auth + Firestore emulators (project demo-trucare; needs firebase-tools + Java)
+npm run make-admin -- <email>        # give a user role admin (needs service account or emulators)
+npm run backfill-claims [-- --apply] # copy pre-1.6 profile roles into claims (dry run by default)
 ```
 Env vars go in `.env` / `.env.local` (git-ignored). Template: `.env.example` (step 0.3).
+
+## Roles (step 1.6)
+Role = Auth custom claim `role` (`patient` | `doctor` (+ `status: pending|approved`) | `admin`), set only server-side (`server/roles.js`, `POST /api/auth/register`, `scripts/`). The client reads it via `src/services/roles.js` → `AuthContext` `userRole`. `userProfiles/{uid}.role` is a copy for queries; never use it for access. The role value for counsellors stays `doctor`.
 
 ## Firestore collections in use
 `userProfiles/{uid}` (+ `moods/{date}`), `scheduledChats`, `chats/{doctorId_patientId}/messages`, `chat_reports`, `mental_health_test_results`, `users/{doctorId}/patients/{patientId}/notes/{sessionId}`. Never rename or move these; add fields and new collections instead.

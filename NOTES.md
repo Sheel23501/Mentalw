@@ -9,6 +9,7 @@ What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB sin
 ### Broken or not working
 - **Sign-in is impossible until a key is supplied**: as of step 0.3 `src/config/firebase.js` reads `VITE_FIREBASE_*` from env (see `.env.example`) and warns in the console when the key is missing. Since step 1.4 the Dockerfile accepts `VITE_FIREBASE_*` and `VITE_API_BASE_URL` as build args.
 - **Voice assistant TTS is dead**: `src/utils/useVoiceAssistant.js` calls `http://localhost:8000/api/tts`, the `voice_api` service removed in step 1.2. Leave until the step that reworks the voice assistant; the hook only logs an error when TTS fails.
+- **Profile `createdAt` is overwritten on every sign-in**: `saveUserProfile` in `src/services/firestore.js` writes `createdAt: now` with `merge: true` each time. Found in 1.6, not changed (outside the step). Fix when profiles are next touched.
 - **Assessment chart always empty**: `AssessmentProgress.jsx` reads `users/{uid}/testResults` (PHQ-9/GAD-7) which nothing writes; the test writes `mental_health_test_results`.
 - **`src/pages/Dashboard/PatientHistoryPage.jsx`** has a wrong import path (`../services/firestore`); it is not imported anywhere so the build passes. Dead file.
 - **Placeholder pages still routed**: `/dashboard/chat` → `ChatPage.jsx` stub. `TestPage.jsx`, `Login`/`Signup` placeholders in `App.jsx` are unused.
@@ -23,7 +24,9 @@ What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB sin
 
 ### Security (summary; details in AUDIT_REPORT.md §3)
 - Real keys existed in git history and were scrubbed in step 1.1, but the repo was public, so they must still be **rotated** (Google API keys for Firebase and Gemini, Twilio Account SID and Auth Token).
-- Roles are chosen and written by the browser; `AuthContext` trusts the Firestore field.
+- ~~Roles are chosen and written by the browser; `AuthContext` trusts the Firestore field.~~ Fixed in step 1.6: the role is an Auth custom claim set only by `POST /api/auth/register` (server) or the scripts; the client reads it from the ID token. `userProfiles/{uid}.role` is now a server-written copy, but the browser can still overwrite it until the 1.7 rules land. That no longer grants access, but a patient could make themselves appear in the doctor list.
+- Doctor `status: pending` (claim + `approvalStatus` in the profile) is recorded but **not enforced** yet. It waits for the admin approval screen.
+- Step 1.6 was tested end to end against the Auth + Firestore emulators (25 checks), plus the backfill and make-admin scripts. Not tested: the sign-up UI in a browser (Google popup / phone OTP). Hand test: `npm run emulators`, set the emulator vars from `.env.example` in `.env.local`, then `npm run server` and `npm run dev`, and sign up as a patient and as a doctor.
 - No `firestore.rules` / `firebase.json` in the repo.
 - ~~Gemini key shipped in the bundle; Gemini safety settings all `BLOCK_NONE`.~~ Fixed in step 1.4: Gemini runs in `server/ai.js` with `GEMINI_API_KEY`, default safety settings.
 - **AI chat is untested with a live key** since the 1.4 move: the routes were verified with the no-key error path (503) and a stubbed Gemini response only. First thing to test by hand once a (rotated) `GEMINI_API_KEY` is in the server `.env`.
@@ -47,7 +50,8 @@ History was rewritten with `git filter-repo` and force-pushed to all branches on
 - **Firebase web API key** for project `trucare-76365` (and confirm the key is HTTP-referrer restricted). Until then nobody can sign in locally.
 - **Rotate credentials** found in git history: Gemini API key, Hugging Face token, Twilio Account SID / Auth Token / API key, Google OAuth client secret.
 - ~~Is the GitHub repo public?~~ Yes; history rewritten in 1.1.
-- **Firebase service-account JSON** (optional): set `FIREBASE_SERVICE_ACCOUNT_PATH` on the server. Not required for token verification, which works with the project id alone, but needed before any Admin SDK call to Firestore/Auth (e.g. server-side role checks later).
+- **Firebase service-account JSON — now REQUIRED for production sign-up** (step 1.6): set `FIREBASE_SERVICE_ACCOUNT_PATH` on the server, or `FIREBASE_ADMIN_USE_ADC=true` when hosted on Google Cloud. Without it `POST /api/auth/register` returns 503, so new users cannot finish sign-up and pre-1.6 users cannot be migrated.
+- **Deploy-day task for step 1.6**: with the service account in place, run `npm run backfill-claims` (dry run) and review the list of doctors, because before 1.6 anyone could set their own profile role. Then run `npm run backfill-claims -- --apply`, and `npm run make-admin -- <email>` for the first admin.
 - **A new `GEMINI_API_KEY`** (server-side only, in `.env`) so AI chat and the doctor's session analysis can be tested end to end after step 1.4.
 - **NGO prototype `trucare-ngo-frontend.zip`**: not found on this machine; blocks all of Phases 6–9.
 - **Decisions** (see AUDIT_REPORT.md §8): add email+password auth for 3.1; add PHQ-9/GAD-7 or keep the custom test (4.5); keep Twilio Video routes at all.

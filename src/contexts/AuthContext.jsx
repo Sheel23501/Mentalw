@@ -3,6 +3,7 @@ import { auth, db } from '../config/firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { saveUserProfile } from '../services/firestore';
+import { resolveUserRole } from '../services/roles.js';
 
 const AuthContext = createContext();
 
@@ -13,26 +14,31 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
   const [userRole, setUserRole] = useState(null);
+  const [roleStatus, setRoleStatus] = useState(null); // doctors: 'pending' | 'approved' (not enforced yet)
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
-        // Fetch user role from Firestore
+        // Role comes from the ID-token claims set by the server (step 1.6),
+        // never from the Firestore profile, which the user could edit.
+        const { role, status } = await resolveUserRole(user);
         const userDoc = await getDoc(doc(db, 'userProfiles', user.uid));
         if (userDoc.exists()) {
-          const userData = userDoc.data();
-          setUserRole(userData.role);
-          // Update user profile with latest Google data
-          await saveUserProfile(user, userData.role);
+          // Update user profile with latest Google data (does not touch role)
+          await saveUserProfile(user);
         }
+        setUserRole(role);
+        setRoleStatus(status);
         setCurrentUser({
           ...user,
-          ...userDoc.data()
+          ...userDoc.data(),
+          role,
         });
       } else {
         setCurrentUser(null);
         setUserRole(null);
+        setRoleStatus(null);
       }
       setLoading(false);
     });
@@ -46,6 +52,7 @@ export const AuthProvider = ({ children }) => {
   const value = {
     currentUser,
     userRole,
+    roleStatus,
     logout,
   };
 

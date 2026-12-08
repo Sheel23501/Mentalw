@@ -25,9 +25,16 @@ try {
 
 const app = express();
 
+// Log stray promise rejections instead of exiting (Node's default). Google client
+// libraries can reject internally on bad or missing credentials (seen in step 1.6).
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason?.message || reason);
+});
+
 // ============== Auth (step 1.5) ==============
 // Imported after dotenv so server/auth.js sees FIREBASE_* from .env.
 const { requireAuth, socketAuth, describeAuth } = await import('./server/auth.js');
+const { registerRole, RoleError } = await import('./server/roles.js');
 
 // ============== CORS ==============
 // Allowed browser origins: ALLOWED_ORIGINS (comma-separated, e.g. https://app.example.org)
@@ -100,6 +107,28 @@ const HF_TEXT_MODEL = process.env.HF_TEXT_MODEL || 'SamLowe/roberta-base-go_emot
 
 // Track active call rooms in memory (for demo; use database in production)
 const activeRooms = new Map();
+
+/**
+ * POST /api/auth/register  (step 1.6)
+ * Body: { role?: 'patient' | 'doctor' }
+ * Sets the caller's role as an Auth custom claim (server-side only). Never changes an
+ * existing role: a different request gets 409. With no role in the body it only
+ * migrates a pre-1.6 profile role, or returns { role: null }.
+ * Response: { success, role, status, changed } — when changed, the client must refresh its ID token.
+ */
+app.post('/api/auth/register', async (req, res) => {
+  const requested = req.body?.role ?? null;
+  try {
+    const result = await registerRole(req.user.uid, requested);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    if (err instanceof RoleError) {
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message, ...err.extra });
+    }
+    console.error('register role error:', err?.message || err);
+    return res.status(500).json({ success: false, code: 'ROLE_FAILED', error: 'Could not set the role' });
+  }
+});
 
 /**
  * POST /api/twilio/create-room
@@ -606,6 +635,7 @@ httpServer.listen(PORT, () => {
   console.log('  POST /api/twilio/rooms - List active rooms');
   console.log('  GET /api/twilio/rooms/:roomSid/participants - List room participants');
   console.log('  POST /api/emotion/text - Analyze emotions from text (Hugging Face)');
+  console.log('  POST /api/auth/register - Set the caller\'s role claim (patient | doctor)');
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
   console.log('  POST /api/hf/chat - Hugging Face Router (OpenAI-compatible) chat completions');

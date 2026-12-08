@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { getAuth, connectAuthEmulator } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 // import { getAnalytics } from "firebase/analytics"; // Analytics import from previous config
 
@@ -9,8 +9,12 @@ import { getStorage } from 'firebase/storage';
 // Fallbacks keep the non-secret project identifiers for project trucare-76365.
 const env = import.meta.env;
 
+// Local Firebase emulators (step 1.6): `npm run emulators`, then VITE_USE_FIREBASE_EMULATORS=true
+// and VITE_FIREBASE_PROJECT_ID=demo-trucare in .env.local. Never touches production.
+const useEmulators = env.VITE_USE_FIREBASE_EMULATORS === 'true';
+
 const firebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY || '',
+  apiKey: env.VITE_FIREBASE_API_KEY || (useEmulators ? 'demo-api-key' : ''),
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'trucare-76365.firebaseapp.com',
   databaseURL: env.VITE_FIREBASE_DATABASE_URL || 'https://trucare-76365-default-rtdb.firebaseio.com',
   projectId: env.VITE_FIREBASE_PROJECT_ID || 'trucare-76365',
@@ -31,6 +35,12 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
+
+if (useEmulators) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  console.info('[TruCare] Using local Firebase emulators (auth :9099, firestore :8080)');
+}
 // const analytics = getAnalytics(app); // Analytics initialization from previous config
 
 export default app; 
