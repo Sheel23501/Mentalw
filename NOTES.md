@@ -7,7 +7,7 @@ Kept up to date one plan step at a time. See `../Downloads/TruCare_Phase_Plan/` 
 What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB single JS chunk), `npm run dev` (serves on :5173, proxies `/api` to :4000), `node server.js` with no Twilio env (starts fine on :4000 and serves `dist/`), `npm run lint`.
 
 ### Broken or not working
-- **Sign-in is impossible**: `apiKey` is an empty string in `src/config/firebase.js:26`. Needs a key supplied via env (see "Waiting on the team"). Fix planned in step 0.3/1.4 (read `VITE_FIREBASE_*`).
+- **Sign-in is impossible until a key is supplied**: as of step 0.3 `src/config/firebase.js` reads `VITE_FIREBASE_*` from env (see `.env.example`) and warns in the console when the key is missing. The Dockerfile does not yet pass `VITE_FIREBASE_*` as build args; add them when the Dockerfile is reworked (1.1/1.4).
 - **Assessment chart always empty**: `AssessmentProgress.jsx` reads `users/{uid}/testResults` (PHQ-9/GAD-7) which nothing writes; the test writes `mental_health_test_results`.
 - **`src/pages/Dashboard/PatientHistoryPage.jsx`** has a wrong import path (`../services/firestore`); it is not imported anywhere so the build passes. Dead file.
 - **Placeholder pages still routed**: `/dashboard/chat` → `ChatPage.jsx` stub. `TestPage.jsx`, `Login`/`Signup` placeholders in `App.jsx` are unused.

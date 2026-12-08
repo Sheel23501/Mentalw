@@ -4,34 +4,25 @@ import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 // import { getAnalytics } from "firebase/analytics"; // Analytics import from previous config
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
-
-//old api
-
-// const firebaseConfig = {
-//   apiKey: "",
-//   authDomain: "truecare-bd5db.firebaseapp.com",
-//   projectId: "truecare-bd5db",
-//   storageBucket: "truecare-bd5db.firebasestorage.app",
-//   messagingSenderId: "492969953961",
-//   appId: "1:492969953961:web:6f4852d53f266060e637b8",
-//   measurementId: "G-1E62YVH4HK"
-// };
-
-
-//new api key:
+// Config is read from Vite env vars (see .env.example). The web apiKey is not a
+// secret, but it must be HTTP-referrer restricted in the Google Cloud console.
+// Fallbacks keep the non-secret project identifiers for project trucare-76365.
+const env = import.meta.env;
 
 const firebaseConfig = {
-  apiKey: "",
-  authDomain: "trucare-76365.firebaseapp.com",
-  databaseURL: "https://trucare-76365-default-rtdb.firebaseio.com",
-  projectId: "trucare-76365",
-  storageBucket: "trucare-76365.firebasestorage.app",
-  messagingSenderId: "900286609052",
-  appId: "1:900286609052:web:0e8f8820c7c5645c309f59",
-  measurementId: "G-ZMC4N9PLZC"
+  apiKey: env.VITE_FIREBASE_API_KEY || '',
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'trucare-76365.firebaseapp.com',
+  databaseURL: env.VITE_FIREBASE_DATABASE_URL || 'https://trucare-76365-default-rtdb.firebaseio.com',
+  projectId: env.VITE_FIREBASE_PROJECT_ID || 'trucare-76365',
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || 'trucare-76365.firebasestorage.app',
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '900286609052',
+  appId: env.VITE_FIREBASE_APP_ID || '1:900286609052:web:0e8f8820c7c5645c309f59',
+  measurementId: env.VITE_FIREBASE_MEASUREMENT_ID || 'G-ZMC4N9PLZC',
 };
+
+if (!firebaseConfig.apiKey) {
+  console.warn('[TruCare] VITE_FIREBASE_API_KEY is not set. Sign-in will fail. Copy .env.example to .env and fill it in.');
+}
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
