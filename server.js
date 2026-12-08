@@ -15,6 +15,7 @@ import { isChatId, saveExchange } from './server/aiChats.js';
 import { startHandoff, HANDOFF_REASONS } from './server/handoff.js';
 import * as admin from './server/admin.js';
 import * as orgAdmin from './server/orgAdmin.js';
+import * as account from './server/account.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import cron from 'node-cron';
 
@@ -812,6 +813,33 @@ app.post('/api/org/invites', requireOrgAdmin, async (req, res) => {
   const days = req.body?.days !== undefined ? Number(req.body.days) : 30;
   try { return res.json({ success: true, ...(await orgAdmin.createOrgInvite(req.user, { maxUses, days })) }); }
   catch (err) { return sendAdminError(res, err, 'Creating an invite code'); }
+});
+
+/**
+ * Data export and deletion (step 5.6). Any signed-in user, on their own account only.
+ *   GET    /api/me/export   download all of the caller's data as JSON
+ *   DELETE /api/me          delete the caller's Auth user and Firestore data
+ */
+app.get('/api/me/export', async (req, res) => {
+  if (!requireAdminApis(res)) return undefined;
+  try {
+    const data = await account.exportUserData(req.user.uid);
+    res.setHeader('Content-Disposition', 'attachment; filename="trucare-my-data.json"');
+    return res.json(data);
+  } catch (err) {
+    console.error('Data export failed:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Could not export your data. Please try again.' });
+  }
+});
+app.delete('/api/me', async (req, res) => {
+  if (!requireAdminApis(res)) return undefined;
+  try {
+    const summary = await account.deleteUserAccount(req.user.uid);
+    return res.json({ success: true, deleted: summary });
+  } catch (err) {
+    console.error('Account deletion failed:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Could not delete your account. Please try again.' });
+  }
 });
 
 app.get('/api/admin/overview', requireAdmin, async (req, res) => {

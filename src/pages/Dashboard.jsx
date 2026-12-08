@@ -9,6 +9,7 @@ import AITherapistChat from '../components/dashboard/AITherapistChat.jsx';
 import MentalHealthTest from './Dashboard/MentalHealthTest.jsx';
 import { useSocket } from '../contexts/SocketContext';
 import { scoreChatMessage } from '../services/emotion';
+import { downloadMyData, deleteMyAccount } from '../services/account';
 import CrisisBanner from '../components/dashboard/CrisisBanner.jsx';
 import EmailVerificationBanner from '../components/dashboard/EmailVerificationBanner.jsx';
 import { needsEmailVerification } from '../services/verification';
@@ -674,6 +675,12 @@ const PatientProfileTab = ({ currentUser }) => {
   // Step 5.5: AI emotion & risk analysis consent (off switch). Default on unless turned off.
   const [aiConsent, setAiConsent] = useState(true);
   const [consentSaving, setConsentSaving] = useState(false);
+  // Step 5.6: data export and account deletion.
+  const { logout } = useAuth();
+  const [exporting, setExporting] = useState(false);
+  const [dataMsg, setDataMsg] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({
     displayName: currentUser?.displayName || '',
     phone: '',
@@ -737,6 +744,34 @@ const PatientProfileTab = ({ currentUser }) => {
       setAiConsent(!next);
     }
     setConsentSaving(false);
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    setDataMsg('');
+    try {
+      await downloadMyData();
+      setDataMsg('Your data has been downloaded.');
+    } catch (e) {
+      console.error('Export failed:', e);
+      setDataMsg('Could not download your data. Please try again.');
+    }
+    setExporting(false);
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await deleteMyAccount();
+      // The account is gone; sign out and leave the dashboard.
+      try { await logout(); } catch { /* already signed out */ }
+      window.location.href = '/';
+    } catch (e) {
+      console.error('Account deletion failed:', e);
+      setDataMsg('Could not delete your account. Please try again.');
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
   };
 
   const field = (label, key, placeholder, type = 'text', textarea = false) => (
@@ -868,6 +903,68 @@ const PatientProfileTab = ({ currentUser }) => {
         <p style={{ color: '#9ca3af', fontSize: '12px', marginTop: '12px' }} data-testid="ai-consent-state">
           AI analysis is {aiConsent ? 'on' : 'off'}.
         </p>
+      </div>
+
+      {/* Your data card (step 5.6) */}
+      <div style={{ background: 'white', borderRadius: '20px', padding: '28px', boxShadow: '0 2px 12px rgba(0,0,0,0.06)', border: '1px solid rgba(0,0,0,0.05)', marginTop: '24px' }}>
+        <h2 style={{ color: '#1f2937', fontWeight: 700, fontSize: '18px', marginBottom: '6px' }}>Your data</h2>
+        <p style={{ color: '#6b7280', fontSize: '13px', marginBottom: '20px' }}>Download a copy of your data, or delete your account for good.</p>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '20px', padding: '16px', background: '#f9fafb', borderRadius: '14px', border: '1px solid #f3f4f6', marginBottom: '16px' }}>
+          <div style={{ flex: 1 }}>
+            <p style={{ color: '#1f2937', fontWeight: 600, fontSize: '14px', marginBottom: '4px' }}>Download my data</p>
+            <p style={{ color: '#6b7280', fontSize: '12px' }}>A JSON file with your profile, moods, test results, journal and more.</p>
+          </div>
+          <button
+            type="button"
+            data-testid="export-data"
+            onClick={handleExport}
+            disabled={exporting}
+            style={{ flexShrink: 0, background: 'linear-gradient(135deg, #4a7c65, #3d6655)', color: 'white', border: 'none', borderRadius: '10px', padding: '10px 18px', fontSize: '13px', fontWeight: 600, cursor: exporting ? 'default' : 'pointer', opacity: exporting ? 0.6 : 1 }}
+          >
+            {exporting ? 'Preparing…' : 'Download'}
+          </button>
+        </div>
+        {dataMsg && <p style={{ color: '#059669', fontSize: '12px', marginBottom: '16px' }} data-testid="data-msg">{dataMsg}</p>}
+
+        <div style={{ padding: '16px', background: '#fef2f2', borderRadius: '14px', border: '1px solid #fecaca' }}>
+          <p style={{ color: '#b91c1c', fontWeight: 600, fontSize: '14px', marginBottom: '4px' }}>Delete my account</p>
+          <p style={{ color: '#991b1b', fontSize: '12px', marginBottom: '14px', lineHeight: 1.5 }}>
+            This permanently removes your account and all your data — profile, moods, tests, journal, chats and
+            appointments. This cannot be undone.
+          </p>
+          {!confirmDelete ? (
+            <button
+              type="button"
+              data-testid="delete-account"
+              onClick={() => { setDataMsg(''); setConfirmDelete(true); }}
+              style={{ background: 'white', color: '#b91c1c', border: '1.5px solid #fca5a5', borderRadius: '10px', padding: '9px 18px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+            >
+              Delete my account
+            </button>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span style={{ color: '#991b1b', fontSize: '13px', fontWeight: 600 }}>Are you sure?</span>
+              <button
+                type="button"
+                data-testid="delete-confirm"
+                onClick={handleDelete}
+                disabled={deleting}
+                style={{ background: '#dc2626', color: 'white', border: 'none', borderRadius: '10px', padding: '9px 18px', fontSize: '13px', fontWeight: 600, cursor: deleting ? 'default' : 'pointer', opacity: deleting ? 0.6 : 1 }}
+              >
+                {deleting ? 'Deleting…' : 'Yes, delete everything'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                disabled={deleting}
+                style={{ background: '#f3f4f6', color: '#6b7280', border: 'none', borderRadius: '10px', padding: '9px 18px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
