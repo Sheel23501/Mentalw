@@ -63,10 +63,11 @@ export const createOrGetChat = async (chatId, participants) => {
   return chatRef;
 };
 
+// Returns the new message's id (used to score patient messages, step 2.4)
 export const sendMessageToChat = async (chatId, messageData) => {
   const chatRef = doc(db, 'chats', chatId);
   const messagesRef = collection(chatRef, 'messages');
-  await addDoc(messagesRef, messageData);
+  const messageRef = await addDoc(messagesRef, messageData);
   // Optionally update lastMessage/lastTimestamp
   // Determine which unread count to increment
   const incrementField = messageData.senderRole === 'patient' ? 'unreadCountDoctor' : 'unreadCountPatient';
@@ -76,6 +77,7 @@ export const sendMessageToChat = async (chatId, messageData) => {
     lastTimestamp: messageData.timestamp,
     [incrementField]: increment(1), // Increment the unread count
   }, { merge: true });
+  return messageRef.id;
 };
 
 export const getChatDocument = async (chatId) => {

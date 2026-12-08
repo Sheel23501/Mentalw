@@ -36,6 +36,7 @@ process.on('unhandledRejection', (reason) => {
 const { requireAuth, socketAuth, describeAuth } = await import('./server/auth.js');
 const { registerRole, RoleError } = await import('./server/roles.js');
 const { analyzeText, describeEmotionService, EmotionServiceError, MAX_TEXT_CHARS } = await import('./server/emotion.js');
+const { scoreChatMessage, scoreAiMessage, ScoreError } = await import('./server/scores.js');
 
 // ============== CORS ==============
 // Allowed browser origins: ALLOWED_ORIGINS (comma-separated, e.g. https://app.example.org)
@@ -661,8 +662,35 @@ httpServer.listen(PORT, () => {
  * Response: { success, emotions, top, risk, keywords_hit, risk_reason, provider, model,
  *             latency_ms, model_error, candidates }   (candidates = emotions, old field name)
  * 400 bad text, 503 EMOTION_UNAVAILABLE when the service is down or slow.
+ *
+ * Step 2.4, counsellor chat: Body { chatId, messageId } instead of text. The server reads the
+ * caller's own message, scores it and saves { emotion, emotionScore, risk, keywords_hit,
+ * riskReason, scoredAt } on it, plus a record in userProfiles/{uid}/emotionScores.
+ * Response: { success, saved: true, alreadyScored, emotion, emotionScore, risk, keywords_hit, risk_reason }
+ * 404 NOT_FOUND unless it's the caller's message, 503 SCORING_UNAVAILABLE without admin access.
  */
+const isDocId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200 && !v.includes('/');
+
+const scoreStoredMessage = async (req, res) => {
+  const { chatId, messageId } = req.body;
+  if (!isDocId(chatId) || !isDocId(messageId)) {
+    return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'chatId and messageId must be document ids' });
+  }
+  try {
+    const { fields, alreadyScored } = await scoreChatMessage(req.user.uid, chatId, messageId);
+    return res.json({ success: true, saved: true, alreadyScored, ...fields, risk_reason: fields.riskReason });
+  } catch (err) {
+    if (err instanceof ScoreError || err instanceof EmotionServiceError) {
+      if (err.status >= 500) console.warn('emotion scoring:', err.message);
+      return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    }
+    console.error('Error scoring chat message:', err?.message || err);
+    return res.status(500).json({ success: false, code: 'EMOTION_FAILED', error: 'Emotion analysis failed' });
+  }
+};
+
 app.post('/api/emotion/text', async (req, res) => {
+  if (req.body?.chatId !== undefined || req.body?.messageId !== undefined) return scoreStoredMessage(req, res);
   const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
   if (!text) return res.status(400).json({ success: false, code: 'INVALID_TEXT', error: 'text is required' });
   if (text.length > MAX_TEXT_CHARS) {
@@ -684,7 +712,9 @@ app.post('/api/emotion/text', async (req, res) => {
 /**
  * POST /api/ai/chat
  * Body: { messages: [{ role: 'user'|'assistant', content }], options?: { skipEmotionAnalysis } }
- * Companion reply from Gemini with per-message emotion/stress/risk (server/ai.js).
+ * Companion reply from Gemini (server/ai.js). Risk comes from the emotion service (step 2.4):
+ * response adds risk (low|medium|high|null), risk_source (emotion_service|gemini_fallback|null),
+ * emotion_top, keywords_hit, crisis, score_saved.
  */
 const MAX_AI_MESSAGES = 60;
 const MAX_AI_CHARS = 4000;
@@ -715,9 +745,15 @@ app.post('/api/ai/chat', async (req, res) => {
   if (problem) return res.status(400).json({ success: false, error: problem });
   if (!isGeminiConfigured()) return res.status(503).json({ success: false, error: 'AI is not configured on the server (GEMINI_API_KEY missing)' });
   try {
+    // Step 2.4: RoBERTa scores the user's latest message alongside the Gemini call and the
+    // score is saved (no text); its risk, not Gemini's, decides the crisis reply.
+    const skip = Boolean(options.skipEmotionAnalysis);
+    const last = messages[messages.length - 1];
+    const lastText = last.role === 'user' ? last.content.trim() : '';
+    const scoring = !skip && lastText ? scoreAiMessage(req.user.uid, lastText) : Promise.resolve(null);
     const result = await chatWithCompanion(
       messages.map((m) => ({ role: m.role, content: m.content })),
-      { skipEmotionAnalysis: Boolean(options.skipEmotionAnalysis) }
+      { skipEmotionAnalysis: skip, riskCheck: scoring }
     );
     return res.json({ success: true, ...result });
   } catch (error) {

@@ -13,6 +13,12 @@ const getEmotionEmoji = (emotion) => {
     stressed: '😰', anxious: '😟', overwhelmed: '😩', lonely: '😔',
     hopeless: '😞', exhausted: '🥱', grateful: '🙏', hopeful: '🌟',
     confused: '🤔', frustrated: '😤',
+    // go_emotions labels from the emotion service (step 2.4)
+    sadness: '😢', joy: '😊', anger: '😠', nervousness: '😟', grief: '😞', remorse: '😔',
+    disappointment: '😞', embarrassment: '😳', caring: '🤗', love: '❤️', gratitude: '🙏',
+    optimism: '🌟', relief: '😌', excitement: '🤩', amusement: '😄', admiration: '👏',
+    approval: '👍', disapproval: '👎', annoyance: '😒', curiosity: '🤔', confusion: '🤔',
+    desire: '✨', pride: '😌', realization: '💡', surprise: '😲',
   };
   return emojiMap[emotion?.toLowerCase()] || '🎭';
 };
@@ -35,8 +41,8 @@ const AITherapistChat = ({ autoOpen = false }) => {
   
   // New: Track AI-detected emotion from text
   const [textEmotion, setTextEmotion] = useState(null);
-  const [stressScore, setStressScore] = useState(0);
-  const [riskLevel, setRiskLevel] = useState('LOW');
+  // Risk of the latest message from the emotion service (step 2.4): 'low' | 'medium' | 'high'
+  const [riskLevel, setRiskLevel] = useState(null);
   const [currentTip, setCurrentTip] = useState(null);
 
   // Voice assistant hook
@@ -120,18 +126,14 @@ const AITherapistChat = ({ autoOpen = false }) => {
       
       // Handle both old string format and new object format
       const aiResponseText = typeof result === 'string' ? result : result.response;
-      const emotion = typeof result === 'object' ? result.emotion : null;
+      const emotion = typeof result === 'object' ? (result.emotion_top?.label || result.emotion) : null;
       const tip = typeof result === 'object' ? result.tip : null;
       const escalated = typeof result === 'object' ? result.escalated : false;
-      const score = typeof result === 'object' ? result.stress_score : 0;
-      const risk = typeof result === 'object' ? result.risk_level : 'LOW';
-      
-      // Update text-based emotion detection
+      const risk = typeof result === 'object' ? result.risk : null;
+
+      // Emotion and risk come from the emotion service (Gemini only if it was down)
       if (emotion && emotion !== 'Unknown') {
         setTextEmotion(emotion);
-      }
-      if (score !== undefined) {
-        setStressScore(score);
       }
       if (risk) {
         setRiskLevel(risk);
@@ -252,16 +254,15 @@ const AITherapistChat = ({ autoOpen = false }) => {
               <span className="text-xs">{getEmotionEmoji(textEmotion)} {textEmotion}</span>
             </div>
           )}
-          {/* Stress Score Indicator */}
-          {stressScore > 0 && (
+          {/* Risk Indicator (emotion service, step 2.4) */}
+          {riskLevel && (
             <div className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium ${
-              stressScore >= 8 ? 'bg-red-400/40 animate-pulse' :
-              stressScore >= 6 ? 'bg-orange-400/30' :
-              stressScore >= 4 ? 'bg-yellow-400/30' :
+              riskLevel === 'high' ? 'bg-red-400/40 animate-pulse' :
+              riskLevel === 'medium' ? 'bg-yellow-400/30' :
               'bg-green-400/20'
-            }`} title={`Stress Level: ${stressScore}/10 | Risk: ${riskLevel}`}>
-              <span>{stressScore >= 8 ? '🔴' : stressScore >= 6 ? '🟠' : stressScore >= 4 ? '🟡' : '🟢'}</span>
-              <span>Stress: {stressScore}/10</span>
+            }`} title="Risk of your latest message">
+              <span>{riskLevel === 'high' ? '🔴' : riskLevel === 'medium' ? '🟡' : '🟢'}</span>
+              <span>Risk: {riskLevel.charAt(0).toUpperCase() + riskLevel.slice(1)}</span>
             </div>
           )}
           {/* Voice Toggle */}

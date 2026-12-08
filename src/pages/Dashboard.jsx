@@ -8,6 +8,7 @@ import VideoCallModal from '../components/dashboard/VideoCallModal.jsx';
 import AITherapistChat from '../components/dashboard/AITherapistChat.jsx';
 import MentalHealthTest from './Dashboard/MentalHealthTest.jsx';
 import { useSocket } from '../contexts/SocketContext';
+import { scoreChatMessage } from '../services/emotion';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, onLogout }) => {
@@ -861,7 +862,7 @@ const Dashboard = () => {
     setChatLoading(true);
     const chatId = getChatId();
     try {
-      await sendMessageToChat(chatId, {
+      const messageId = await sendMessageToChat(chatId, {
         senderId: currentUser.uid,
         senderRole: 'patient',
         senderName: currentUser.displayName || currentUser.email || 'Unknown Patient',
@@ -869,6 +870,9 @@ const Dashboard = () => {
         text: messageToSend,
         timestamp: new Date(),
       });
+      // Step 2.4: emotion + risk saved on the message by the server; never blocks the chat
+      scoreChatMessage(chatId, messageId)
+        .catch((err) => console.warn('Message not scored:', err.message));
     } catch (error) {
       console.error("Error sending message:", error);
     } finally {

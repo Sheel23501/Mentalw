@@ -273,9 +273,14 @@ export const detectEmotion = async (text) => {
 
 /**
  * Companion chat turn.
+ * Risk (step 2.4) comes from the emotion service: options.riskCheck is a promise for
+ * server/scores.js scoreAiMessage() ({ fields: { risk, emotion, emotionScore, keywords_hit }, saved } or
+ * null). Gemini's own analysis still sets the tone and tip; its stress_score / needs_escalation
+ * decide the crisis reply only when the emotion service couldn't score (team decision).
  * @param {Array<{role:'user'|'assistant', content:string}>} messages
- * @param {{ skipEmotionAnalysis?: boolean }} options
- * @returns {Promise<{response, emotion, sentiment, stress_score, risk_level, needs_escalation, tip, escalated}>}
+ * @param {{ skipEmotionAnalysis?: boolean, riskCheck?: Promise<object|null> }} options
+ * @returns {Promise<{response, emotion, sentiment, stress_score, risk_level, needs_escalation, tip, escalated,
+ *   risk, risk_source, emotion_top, keywords_hit, crisis, score_saved}>}
  */
 export const chatWithCompanion = async (messages, options = {}) => {
   const lastMessage = messages[messages.length - 1];
@@ -289,11 +294,29 @@ export const chatWithCompanion = async (messages, options = {}) => {
   let tip = '';
   let escalated = false;
 
+  let scored = null;
+  let geminiAnalysed = false;
   if (!options.skipEmotionAnalysis && userText) {
-    const analysis = await detectEmotion(userText);
+    const [analysis, riskResult] = await Promise.all([detectEmotion(userText), options.riskCheck ?? null]);
     ({ emotion, sentiment, stress_score, risk_level, needs_escalation } = analysis);
+    geminiAnalysed = !analysis.error;
     tip = retrieveTip(emotion);
+    scored = riskResult;
   }
+
+  // Risk: RoBERTa + crisis keywords when available, else Gemini's flags as a fallback
+  let risk = null;
+  let risk_source = null;
+  if (scored?.fields?.risk) {
+    risk = scored.fields.risk;
+    risk_source = 'emotion_service';
+  } else if (geminiAnalysed) {
+    const geminiHigh = needs_escalation || risk_level === 'CRITICAL' || stress_score >= 9;
+    risk = geminiHigh ? 'high' : (risk_level === 'HIGH' || stress_score >= 6 ? 'medium' : 'low');
+    risk_source = 'gemini_fallback';
+  }
+  const crisis = risk === 'high';
+  const promptRisk = risk_source === 'emotion_service' ? risk.toUpperCase() : risk_level;
 
   const formattedMessages = messages.map((msg) => ({
     role: msg.role === 'assistant' ? 'model' : 'user',
@@ -308,7 +331,7 @@ const enhancedSystemPrompt = `${THERAPIST_SYSTEM_PROMPT}
 ABOUT THIS MESSAGE:
 - They're feeling: ${emotion}
 - Stress level: ${stress_score}/10 ${stress_score >= 7 ? '— they\'re really hurting right now, be extra gentle and caring' : stress_score >= 4 ? '— they need warmth and your full attention' : '— keep it light and friendly'}
-- Risk: ${risk_level}${risk_level === 'CRITICAL' ? ' ⚠️ they might be in crisis — be extremely gentle, mention ${PRIMARY_HELPLINE.name} (${PRIMARY_HELPLINE.numbers[0]}) softly' : ''}
+- Risk: ${promptRisk}${crisis ? ` ⚠️ they might be in crisis — be extremely gentle, mention ${PRIMARY_HELPLINE.name} (${PRIMARY_HELPLINE.numbers[0]}) softly` : ''}
 - Something that might help them (only if it fits naturally): "${tip}"
 
 For THIS specific response:
@@ -316,7 +339,7 @@ For THIS specific response:
 - Ask them to tell you more — you're curious, you care, you want the full story
 - Make them feel like the most important person right now
 - Pamper them — "you deserve better", "I'm so proud of you for sharing this"
-${stress_score >= 7 ? '- They\'re really struggling. Extra love, extra care, extra gentle.' : ''}${risk_level === 'CRITICAL' ? `\n- Gently ask: "would you be open to calling ${PRIMARY_HELPLINE.name} on ${PRIMARY_HELPLINE.numbers[0]}? it's free and they're really kind people who'd want to listen"` : ''}
+${stress_score >= 7 ? '- They\'re really struggling. Extra love, extra care, extra gentle.' : ''}${crisis ? `\n- Gently ask: "would you be open to calling ${PRIMARY_HELPLINE.name} on ${PRIMARY_HELPLINE.numbers[0]}? it's free and they're really kind people who'd want to listen"` : ''}
 - 4-7 lines, end with a caring follow-up question${examplesBlock}`;
 
   const contents = [
@@ -332,12 +355,18 @@ ${stress_score >= 7 ? '- They\'re really struggling. Extra love, extra care, ext
   if (!responseText0) throw new GeminiError('Unexpected response format from Gemini API', 502);
 
   let responseText = responseText0;
-  if (needs_escalation || risk_level === 'CRITICAL' || stress_score >= 9) {
+  if (crisis) {
     responseText += HELPLINE_MESSAGE;
     escalated = true;
   }
 
-  return { response: responseText, emotion, sentiment, stress_score, risk_level, needs_escalation, tip, escalated };
+  return {
+    response: responseText, emotion, sentiment, stress_score, risk_level, needs_escalation, tip, escalated,
+    risk, risk_source, crisis,
+    emotion_top: scored?.fields?.emotion ? { label: scored.fields.emotion, score: scored.fields.emotionScore } : null,
+    keywords_hit: scored?.fields?.keywords_hit || [],
+    score_saved: Boolean(scored?.saved),
+  };
 };
 
 /**

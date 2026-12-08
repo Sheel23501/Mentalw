@@ -61,6 +61,7 @@ beforeEach(async () => {
     // Profile says doctor (written before step 1.6), but the token has no role claim
     await db.doc(`userProfiles/${NO_ROLE}`).set({ role: 'doctor' });
     await db.doc(`userProfiles/${PATIENT_A}/moods/2026-12-08`).set({ mood: 'Happy' });
+    await db.doc(`userProfiles/${PATIENT_A}/emotionScores/e1`).set({ source: 'ai_chat', risk: 'high', emotion: 'sadness' });
 
     await db.doc(`scheduledChats/${APPT}`).set({ patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'Scheduled', date: '2026-12-10' });
 
@@ -149,6 +150,32 @@ describe('userProfiles', () => {
     await assertSucceeds(patientA().doc(`userProfiles/${PATIENT_A}/moods/2026-12-09`).set({ mood: 'Calm' }));
     await assertFails(doctorA().doc(`userProfiles/${PATIENT_A}/moods/2026-12-08`).get());
     await assertFails(patientB().doc(`userProfiles/${PATIENT_A}/moods/2026-12-09`).set({ mood: 'Sad' }));
+  });
+});
+
+describe('emotion scores (step 2.4)', () => {
+  test('readable by their owner and admins only', async () => {
+    await assertSucceeds(patientA().doc(`userProfiles/${PATIENT_A}/emotionScores/e1`).get());
+    await assertSucceeds(admin().collection(`userProfiles/${PATIENT_A}/emotionScores`).get());
+    await assertFails(patientB().doc(`userProfiles/${PATIENT_A}/emotionScores/e1`).get());
+    await assertFails(doctorA().collection(`userProfiles/${PATIENT_A}/emotionScores`).get());
+  });
+
+  test('no client can write or change a score, not even its owner', async () => {
+    await assertFails(patientA().collection(`userProfiles/${PATIENT_A}/emotionScores`).add({ risk: 'low' }));
+    await assertFails(patientA().doc(`userProfiles/${PATIENT_A}/emotionScores/e1`).update({ risk: 'low' }));
+    await assertFails(patientA().doc(`userProfiles/${PATIENT_A}/emotionScores/e1`).delete());
+    await assertFails(admin().doc(`userProfiles/${PATIENT_A}/emotionScores/e1`).update({ risk: 'low' }));
+  });
+
+  test("a patient cannot remove the server's risk from their message", async () => {
+    await env.withSecurityRulesDisabled((ctx) =>
+      ctx.firestore().doc(`chats/${CHAT_AB}/messages/m1`).update({ risk: 'high', emotion: 'sadness' }));
+    await assertFails(patientA().doc(`chats/${CHAT_AB}/messages/m1`).update({ risk: 'low' }));
+    // ...or post a message that already claims a score (the server would treat it as scored)
+    await assertFails(patientA().collection(`chats/${CHAT_AB}/messages`).add({ senderId: PATIENT_A, text: 'x', risk: 'low' }));
+    await assertFails(patientA().collection(`chats/${CHAT_AB}/messages`).add({ senderId: PATIENT_A, text: 'x', scoredAt: 1 }));
+    await assertSucceeds(patientA().collection(`chats/${CHAT_AB}/messages`).add({ senderId: PATIENT_A, text: 'x' }));
   });
 });
 
