@@ -38,6 +38,14 @@ service cloud.firestore {
 
     // ---------- profiles ----------
     function approvedCounsellor() { return resource.data.role == 'doctor' && resource.data.get('approvalStatus', '') == 'approved'; }
+    // Step 5.2: organisations are walls. The reader's org is the orgId claim (null = independent
+    // user); a profile's org is its server-written orgId field (null = independent). Cross-user
+    // reads below require the two to match, so list queries must filter on orgId == <own org>.
+    // Admins see every org. Profiles without the field (before the 5.2 backfill) are unreadable
+    // to others: run scripts/backfill-orgs.js.
+    function orgOf() { return request.auth.token.get('orgId', null); }
+    function sameOrg() { return resource.data.orgId == orgOf(); }
+    function profileOrg(userId) { return get(/databases/$(database)/documents/userProfiles/$(userId)).data.orgId; }
     match /userProfiles/{userId} {
       // Own profile; any signed-in user may see doctors (doctor list); doctors may see
       // patients (All Patients tab, kept by team decision); admins see all.
@@ -45,11 +53,11 @@ service cloud.firestore {
       // server-written), so doctor-list queries must filter on approvalStatus == 'approved'.
       allow get: if isOwner(userId)
         || isAdmin()
-        || (signedIn() && approvedCounsellor())
-        || (isDoctor() && resource.data.role == 'patient');
+        || (signedIn() && approvedCounsellor() && sameOrg())
+        || (isDoctor() && resource.data.role == 'patient' && sameOrg());
       allow list: if isAdmin()
-        || (signedIn() && approvedCounsellor())
-        || (isDoctor() && resource.data.role == 'patient');
+        || (signedIn() && approvedCounsellor() && sameOrg())
+        || (isDoctor() && resource.data.role == 'patient' && sameOrg());
 
       allow create: if isOwner(userId)
         && !request.resource.data.keys().hasAny(protectedProfileFields())
@@ -117,7 +125,8 @@ service cloud.firestore {
     // Weekly hours at counsellors/{doctorId}/availability/weekly: readable by signed-in users
     // (patients need them to book), written only by that counsellor.
     match /counsellors/{doctorId}/availability/{docId} {
-      allow read: if signedIn();
+      // Step 5.2: only people in the counsellor's org (slots themselves come from the server)
+      allow read: if isOwner(doctorId) || isAdmin() || (signedIn() && profileOrg(doctorId) == orgOf());
       allow create, update: if isOwner(doctorId) && isDoctor() && docId == 'weekly'
         && request.resource.data.days is map
         && request.resource.data.sessionLength is int
@@ -206,7 +215,6 @@ service cloud.firestore {
     // ---------- organisations (step 5.1) ----------
     // Server-written (server/orgs.js, scripts/make-org.js). Members (orgId claim) and admins read
     // the org; invite codes are never readable by clients (they are redeemed through the server).
-    function orgOf() { return signedIn() ? request.auth.token.get('orgId', '') : ''; }
     match /orgs/{orgId} {
       allow read: if isAdmin() || (signedIn() && orgOf() == orgId);
       allow write: if false;
@@ -270,8 +278,8 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /mental_health_test_results/{resultId} {
-      // Doctors may read patients' results (kept by team decision)
-      allow read: if (signedIn() && (resource.data.userId == uid() || isDoctor())) || isAdmin();
+      // Doctors may read patients' results (kept by team decision); step 5.2: same org only
+      allow read: if (signedIn() && (resource.data.userId == uid() || (isDoctor() && profileOrg(resource.data.userId) == orgOf()))) || isAdmin();
       allow create: if signedIn() && request.resource.data.userId == uid();
       allow update, delete: if false;
     }

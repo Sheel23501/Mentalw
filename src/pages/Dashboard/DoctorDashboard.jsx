@@ -808,7 +808,7 @@ const ProfileTab = ({ currentUser }) => {
 
 // ─── Main DoctorDashboard ────────────────────────────────────────────────────
 const DoctorDashboard = () => {
-  const { currentUser, logout, roleStatus, refreshRoleStatus } = useAuth();
+  const { currentUser, logout, roleStatus, refreshRoleStatus, orgId } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -957,7 +957,7 @@ const DoctorDashboard = () => {
   useEffect(() => {
     const fetchPatients = async () => {
       setLoading(true);
-      try { const data = await getAllPatients(); setPatients(data); }
+      try { const data = await getAllPatients(orgId); setPatients(data); }
       catch { setPatients([]); }
       setLoading(false);
     };

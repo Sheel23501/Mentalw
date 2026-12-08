@@ -14,6 +14,9 @@ export const ORG_ID_RE = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
 const PROFILES = 'userProfiles';
 
+/** Two org values match (null, undefined and '' all mean "no org"). */
+export const sameOrg = (a, b) => (a || null) === (b || null);
+
 export const normaliseDomain = (d) => String(d || '').trim().toLowerCase().replace(/^@/, '');
 export const normaliseCode = (c) => String(c || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 export const emailDomain = (email) => (typeof email === 'string' && email.includes('@') ? normaliseDomain(email.split('@').pop()) : null);

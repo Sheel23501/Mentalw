@@ -85,6 +85,10 @@ export const registerRole = async (uid, requestedRole = null, inviteCode = null)
   try {
     const user = await adminAuth().getUser(uid);
     const org = await resolveOrgOnRegister(uid, user.customClaims?.orgId || null, user.email, inviteCode);
+    // Step 5.2: the rules compare profile.orgId with the reader's org, so the field must exist (null = no org)
+    const profileRef = adminDb().collection(PROFILES).doc(uid);
+    const profile = await profileRef.get();
+    if (!profile.exists || profile.get('orgId') === undefined) await profileRef.set({ orgId: org.orgId || null }, { merge: true });
     return { ...result, orgId: org.orgId, changed: result.changed || org.changed, ...(org.via ? { orgVia: org.via } : {}), ...(org.orgWarning ? { orgWarning: org.orgWarning } : {}) };
   } catch (err) {
     throw wrapAdminError(err);

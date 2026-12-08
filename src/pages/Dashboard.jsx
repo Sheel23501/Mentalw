@@ -830,7 +830,7 @@ const AIChatTab = () => {
 
 // ─── Main Dashboard Component ─────────────────────────────────────────────────
 const Dashboard = () => {
-  const { currentUser, logout, org } = useAuth();
+  const { currentUser, logout, org, orgId } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [doctors, setDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -883,7 +883,7 @@ const Dashboard = () => {
   const fetchDoctors = async () => {
     setLoading(true);
     try {
-      const docs = await getAllDoctors();
+      const docs = await getAllDoctors(orgId);
       setDoctors(docs);
     } catch (err) {
       setDoctors([]);

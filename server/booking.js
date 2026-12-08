@@ -50,17 +50,17 @@ export const freeSlots = async (doctorId, from, to) => {
   return { availability, slots: generateSlots(availability, from, to, busy) };
 };
 
-/** Approved counsellors' ids (step 3.8: pending counsellors are left out). */
-export const listCounsellorIds = async () => {
-  const snap = await adminDb().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').get();
+/** Approved counsellors' ids in one org (step 3.8: pending left out; step 5.2: own org only, null = independent). */
+export const listCounsellorIds = async (orgId = null) => {
+  const snap = await adminDb().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').where('orgId', '==', orgId || null).get();
   return snap.docs.map((d) => d.id);
 };
 
-/** Free-slot counts for every counsellor over the next `days` days (step 3.4 filter). */
-export const freeSlotCounts = async (days = 7, now = new Date()) => {
+/** Free-slot counts for every counsellor of the user's org over the next `days` days (step 3.4 filter). */
+export const freeSlotCounts = async (days = 7, now = new Date(), orgId = null) => {
   const { from } = bookingWindow(now);
   const to = new Date(now.getTime() + days * 86400000);
-  const ids = await listCounsellorIds();
+  const ids = await listCounsellorIds(orgId);
   const counts = {};
   await Promise.all(ids.map(async (id) => {
     const { slots } = await freeSlots(id, from, to);

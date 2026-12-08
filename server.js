@@ -757,7 +757,7 @@ const requireAdminApis = (res) => {
 app.get('/api/counsellors/free-this-week', async (req, res) => {
   if (!requireAdminApis(res)) return;
   try {
-    const result = await booking.freeSlotCounts(7);
+    const result = await booking.freeSlotCounts(7, new Date(), req.user.orgId);
     return res.json({ success: true, ...result });
   } catch (err) {
     console.error('free-this-week failed:', err?.message || err);
@@ -785,7 +785,7 @@ app.get('/api/counsellors/:doctorId/slots', async (req, res) => {
   if (!requireAdminApis(res)) return;
   if (!isDocId(req.params.doctorId)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Bad counsellor id' });
   try {
-    const result = await appointments.listSlots(req.params.doctorId, Number(req.query.days) || 14);
+    const result = await appointments.listSlots(req.params.doctorId, Number(req.query.days) || 14, req.user);
     return res.json({ success: true, ...result });
   } catch (err) {
     return sendBookingError(res, err, 'Loading slots');

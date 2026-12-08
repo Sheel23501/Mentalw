@@ -5,6 +5,7 @@
 // Users are signed in with role claims directly, the way the server sets them in step 1.6.
 // Each test reads or writes one thing and asserts that the rules allow or deny it.
 
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import {
@@ -22,6 +23,11 @@ const DOCTOR_A = 'doctorA';
 const DOCTOR_B = 'doctorB';
 const ADMIN = 'admin1';
 const NO_ROLE = 'noRoleUser'; // signed in, no role claim yet (e.g. before the backfill)
+// Step 5.2: organisation members (the users above are independent: orgId null)
+const DU_PATIENT = 'duPatient';
+const DU_DOCTOR = 'duDoctor';
+const IIT_PATIENT = 'iitPatient';
+const IIT_DOCTOR = 'iitDoctor';
 
 const CHAT_AB = `${DOCTOR_A}_${PATIENT_A}`;
 const APPT = 'appt1';
@@ -37,6 +43,7 @@ const admin = () => as(ADMIN, 'admin');
 const noRole = () => as(NO_ROLE);
 const signedOut = () => env.unauthenticatedContext().firestore();
 const withToken = (uid, claims) => env.authenticatedContext(uid, claims).firestore();
+const inOrg = (uid, role, orgId) => withToken(uid, { role, orgId, ...(role === 'doctor' ? { status: 'approved' } : {}) });
 
 before(async () => {
   env = await initializeTestEnvironment({
@@ -54,13 +61,20 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await db.doc(`userProfiles/${PATIENT_A}`).set({ role: 'patient', email: 'a@test.dev', displayName: 'Patient A' });
-    await db.doc(`userProfiles/${PATIENT_B}`).set({ role: 'patient', email: 'b@test.dev', displayName: 'Patient B' });
-    await db.doc(`userProfiles/${DOCTOR_A}`).set({ role: 'doctor', approvalStatus: 'pending', displayName: 'Dr A' });
-    await db.doc(`userProfiles/${DOCTOR_B}`).set({ role: 'doctor', approvalStatus: 'approved', displayName: 'Dr B' });
-    await db.doc(`userProfiles/${ADMIN}`).set({ role: 'admin' });
+    await db.doc(`userProfiles/${PATIENT_A}`).set({ role: 'patient', email: 'a@test.dev', displayName: 'Patient A', orgId: null });
+    await db.doc(`userProfiles/${PATIENT_B}`).set({ role: 'patient', email: 'b@test.dev', displayName: 'Patient B', orgId: null });
+    await db.doc(`userProfiles/${DOCTOR_A}`).set({ role: 'doctor', approvalStatus: 'pending', displayName: 'Dr A', orgId: null });
+    await db.doc(`userProfiles/${DOCTOR_B}`).set({ role: 'doctor', approvalStatus: 'approved', displayName: 'Dr B', orgId: null });
+    await db.doc(`userProfiles/${ADMIN}`).set({ role: 'admin', orgId: null });
     // Profile says doctor (written before step 1.6), but the token has no role claim
-    await db.doc(`userProfiles/${NO_ROLE}`).set({ role: 'doctor' });
+    await db.doc(`userProfiles/${NO_ROLE}`).set({ role: 'doctor', orgId: null });
+    // Step 5.2: two organisations
+    await db.doc(`userProfiles/${DU_PATIENT}`).set({ role: 'patient', displayName: 'DU Patient', orgId: 'du' });
+    await db.doc(`userProfiles/${DU_DOCTOR}`).set({ role: 'doctor', approvalStatus: 'approved', displayName: 'Dr DU', orgId: 'du' });
+    await db.doc(`userProfiles/${IIT_PATIENT}`).set({ role: 'patient', displayName: 'IIT Patient', orgId: 'iit' });
+    await db.doc(`userProfiles/${IIT_DOCTOR}`).set({ role: 'doctor', approvalStatus: 'approved', displayName: 'Dr IIT', orgId: 'iit' });
+    await db.doc(`counsellors/${DU_DOCTOR}/availability/weekly`).set({ timezone: 'Asia/Kolkata', sessionLength: 50, bufferMinutes: 0, days: {} });
+    await db.doc('mental_health_test_results/du1').set({ userId: DU_PATIENT, score: 7 });
     await db.doc(`userProfiles/${PATIENT_A}/moods/2026-12-08`).set({ mood: 'Happy' });
     await db.doc(`userProfiles/${PATIENT_A}/emotionScores/e1`).set({ source: 'ai_chat', risk: 'high', emotion: 'sadness' });
 
@@ -130,29 +144,32 @@ describe('userProfiles', () => {
     await assertFails(doctorA().doc(`userProfiles/${PATIENT_A}`).set({ bio: 'x' }, { merge: true }));
   });
 
-  test('approved counsellors are readable by any signed-in user (step 3.8)', async () => {
-    await assertSucceeds(patientA().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').get());
+  test('approved counsellors are readable by any signed-in user of the same org (steps 3.8, 5.2)', async () => {
+    await assertSucceeds(patientA().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').where('orgId', '==', null).get());
     await assertSucceeds(patientA().doc(`userProfiles/${DOCTOR_B}`).get());
-    await assertFails(signedOut().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').get());
+    await assertFails(signedOut().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').where('orgId', '==', null).get());
+    // without the org filter the query is refused (rules are not filters)
+    await assertFails(patientA().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').get());
   });
 
   test('pending counsellors are hidden from everyone but themselves and admins (step 3.8)', async () => {
     await assertFails(patientA().doc(`userProfiles/${DOCTOR_A}`).get());
-    await assertFails(patientA().collection('userProfiles').where('role', '==', 'doctor').get()); // must filter on approval
+    await assertFails(patientA().collection('userProfiles').where('role', '==', 'doctor').where('orgId', '==', null).get()); // must filter on approval
     await assertFails(doctorB().doc(`userProfiles/${DOCTOR_A}`).get());
     await assertSucceeds(doctorA().doc(`userProfiles/${DOCTOR_A}`).get());
     await assertSucceeds(admin().doc(`userProfiles/${DOCTOR_A}`).get());
     await assertSucceeds(admin().collection('userProfiles').where('role', '==', 'doctor').get());
   });
 
-  test('patients are readable by doctors only', async () => {
-    await assertSucceeds(doctorA().collection('userProfiles').where('role', '==', 'patient').get());
+  test('patients are readable by doctors of the same org only', async () => {
+    await assertSucceeds(doctorA().collection('userProfiles').where('role', '==', 'patient').where('orgId', '==', null).get());
     await assertSucceeds(doctorA().doc(`userProfiles/${PATIENT_B}`).get());
-    await assertFails(patientA().collection('userProfiles').where('role', '==', 'patient').get());
+    await assertFails(patientA().collection('userProfiles').where('role', '==', 'patient').where('orgId', '==', null).get());
+    await assertFails(doctorA().collection('userProfiles').where('role', '==', 'patient').get()); // no org filter
   });
 
   test('a doctor role in the profile without a claim grants nothing', async () => {
-    await assertFails(noRole().collection('userProfiles').where('role', '==', 'patient').get());
+    await assertFails(noRole().collection('userProfiles').where('role', '==', 'patient').where('orgId', '==', null).get());
     await assertFails(noRole().doc(`userProfiles/${PATIENT_A}`).get());
   });
 
@@ -387,6 +404,69 @@ describe('organisations (step 5.1)', () => {
   test('the orgId on a profile is server-only', async () => {
     await assertFails(patientA().doc(`userProfiles/${PATIENT_A}`).update({ orgId: 'du' }));
     await assertFails(patientA().doc(`userProfiles/${PATIENT_A}`).update({ orgJoinedAt: 'now' }));
+  });
+});
+
+describe('cross-org access (step 5.2)', () => {
+  const duPatient = () => inOrg(DU_PATIENT, 'patient', 'du');
+  const duDoctor = () => inOrg(DU_DOCTOR, 'doctor', 'du');
+  const iitPatient = () => inOrg(IIT_PATIENT, 'patient', 'iit');
+  const iitDoctor = () => inOrg(IIT_DOCTOR, 'doctor', 'iit');
+  const doctors = (db, orgId) => db.collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').where('orgId', '==', orgId);
+  const patients = (db, orgId) => db.collection('userProfiles').where('role', '==', 'patient').where('orgId', '==', orgId);
+
+  test('a member lists and reads counsellors of their own org only', async () => {
+    const snap = await assertSucceeds(doctors(duPatient(), 'du').get());
+    assert.deepEqual(snap.docs.map((d) => d.id), [DU_DOCTOR]);
+    await assertSucceeds(duPatient().doc(`userProfiles/${DU_DOCTOR}`).get());
+    await assertFails(duPatient().doc(`userProfiles/${IIT_DOCTOR}`).get());
+    await assertFails(duPatient().doc(`userProfiles/${DOCTOR_B}`).get()); // independent counsellor
+    await assertFails(doctors(duPatient(), 'iit').get());
+    await assertFails(doctors(duPatient(), null).get());
+    await assertFails(duPatient().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').get());
+  });
+
+  test('independent users do not see org counsellors, and vice versa', async () => {
+    await assertFails(patientA().doc(`userProfiles/${DU_DOCTOR}`).get());
+    await assertFails(doctors(patientA(), 'du').get());
+    await assertFails(iitPatient().doc(`userProfiles/${DU_DOCTOR}`).get());
+  });
+
+  test('a counsellor sees patients of their own org only', async () => {
+    const snap = await assertSucceeds(patients(duDoctor(), 'du').get());
+    assert.deepEqual(snap.docs.map((d) => d.id), [DU_PATIENT]);
+    await assertFails(duDoctor().doc(`userProfiles/${IIT_PATIENT}`).get());
+    await assertFails(duDoctor().doc(`userProfiles/${PATIENT_A}`).get());
+    await assertFails(patients(duDoctor(), 'iit').get());
+    await assertFails(patients(iitDoctor(), 'du').get());
+    await assertFails(doctorA().doc(`userProfiles/${DU_PATIENT}`).get());
+  });
+
+  test("a counsellor's availability is readable inside their org only", async () => {
+    await assertSucceeds(duPatient().doc(`counsellors/${DU_DOCTOR}/availability/weekly`).get());
+    await assertSucceeds(duDoctor().doc(`counsellors/${DU_DOCTOR}/availability/weekly`).get());
+    await assertFails(iitPatient().doc(`counsellors/${DU_DOCTOR}/availability/weekly`).get());
+    await assertFails(patientA().doc(`counsellors/${DU_DOCTOR}/availability/weekly`).get());
+    await assertSucceeds(admin().doc(`counsellors/${DU_DOCTOR}/availability/weekly`).get());
+  });
+
+  test('test results are readable by counsellors of the same org only', async () => {
+    await assertSucceeds(duDoctor().collection('mental_health_test_results').where('userId', '==', DU_PATIENT).get());
+    await assertFails(iitDoctor().collection('mental_health_test_results').where('userId', '==', DU_PATIENT).get());
+    await assertFails(doctorA().collection('mental_health_test_results').where('userId', '==', DU_PATIENT).get());
+    await assertSucceeds(duPatient().collection('mental_health_test_results').where('userId', '==', DU_PATIENT).get());
+  });
+
+  test('a profile without the orgId field is unreadable to others until the backfill runs', async () => {
+    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc('userProfiles/legacyDoc').set({ role: 'doctor', approvalStatus: 'approved' }));
+    await assertFails(patientA().doc('userProfiles/legacyDoc').get());
+    await assertSucceeds(as('legacyDoc', 'doctor').doc('userProfiles/legacyDoc').get());
+  });
+
+  test('admins read across organisations', async () => {
+    await assertSucceeds(admin().doc(`userProfiles/${DU_PATIENT}`).get());
+    await assertSucceeds(admin().doc(`userProfiles/${IIT_DOCTOR}`).get());
+    await assertSucceeds(admin().collection('userProfiles').where('role', '==', 'doctor').get());
   });
 });
 

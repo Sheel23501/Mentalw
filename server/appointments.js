@@ -9,6 +9,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin.js';
 import { freeSlots, bookingWindow, appointmentInterval, isActiveAppointment } from './booking.js';
 import { profileSpecialisations } from '../src/config/counsellorProfile.js';
+import { sameOrg } from './orgs.js';
 
 export const CHANGE_CUTOFF_HOURS = 12;
 const MAX_REASON_CHARS = 500;
@@ -32,12 +33,14 @@ export const assertCanBook = (user) => {
   }
 };
 
-const loadCounsellor = async (doctorId) => {
+const loadCounsellor = async (doctorId, user = null) => {
   const snap = await adminDb().doc(`userProfiles/${doctorId}`).get();
   // Step 3.8: a counsellor waiting for approval can't be seen or booked
   if (!snap.exists || snap.get('role') !== 'doctor' || snap.get('approvalStatus') !== 'approved') {
     throw new BookingError('Counsellor not found', 404, 'DOCTOR_NOT_FOUND');
   }
+  // Step 5.2: a counsellor from another organisation does not exist for this user
+  if (user && !sameOrg(snap.get('orgId'), user.orgId)) throw new BookingError('Counsellor not found', 404, 'DOCTOR_NOT_FOUND');
   return snap.data();
 };
 
@@ -52,9 +55,9 @@ const findFreeSlot = async (doctorId, start) => {
   return { slot, availability };
 };
 
-/** Free slots of a counsellor for the booking window (default: next 14 days). */
-export const listSlots = async (doctorId, days = 14) => {
-  await loadCounsellor(doctorId);
+/** Free slots of a counsellor for the booking window (default: next 14 days). `user` limits it to their org (5.2). */
+export const listSlots = async (doctorId, days = 14, user = null) => {
+  await loadCounsellor(doctorId, user);
   const { from } = bookingWindow();
   const to = new Date(Date.now() + Math.min(Math.max(days, 1), 30) * 86400000);
   const { availability, slots } = await freeSlots(doctorId, from, to);
@@ -64,7 +67,7 @@ export const listSlots = async (doctorId, days = 14) => {
 /** Book a slot. Returns the new appointment. */
 export const bookSlot = async (user, { doctorId, start, reason = '' }) => {
   assertCanBook(user);
-  const [doctor, patientSnap] = await Promise.all([loadCounsellor(doctorId), adminDb().doc(`userProfiles/${user.uid}`).get()]);
+  const [doctor, patientSnap] = await Promise.all([loadCounsellor(doctorId, user), adminDb().doc(`userProfiles/${user.uid}`).get()]);
   const { slot, availability } = await findFreeSlot(doctorId, start);
   const patient = patientSnap.exists ? patientSnap.data() : {};
   const db = adminDb();

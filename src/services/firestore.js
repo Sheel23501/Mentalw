@@ -27,14 +27,16 @@ export const saveUserProfile = async (user) => {
 
 // Approved counsellors only (step 3.8): pending ones are hidden from patients, and the rules
 // refuse a doctor-list query that doesn't filter on approvalStatus.
-export const getAllDoctors = async () => {
-  const q = query(collection(db, 'userProfiles'), where('role', '==', 'doctor'), where('approvalStatus', '==', 'approved'));
+// Step 5.2: and only the caller's organisation (orgId from AuthContext; null = independent users).
+export const getAllDoctors = async (orgId = null) => {
+  const q = query(collection(db, 'userProfiles'), where('role', '==', 'doctor'), where('approvalStatus', '==', 'approved'), where('orgId', '==', orgId || null));
   const querySnapshot = await getDocs(q);
   return querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 };
 
-export const getAllPatients = async () => {
-  const q = query(collection(db, 'userProfiles'), where('role', '==', 'patient'));
+/** Patients of the counsellor's organisation (step 5.2). */
+export const getAllPatients = async (orgId = null) => {
+  const q = query(collection(db, 'userProfiles'), where('role', '==', 'patient'), where('orgId', '==', orgId || null));
   const querySnapshot = await getDocs(q);
   return querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 };
