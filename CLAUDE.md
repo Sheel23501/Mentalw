@@ -1,0 +1,35 @@
+# TruCare (Institutions) — notes for Claude Code
+
+Existing app being upgraded phase by phase. Do not rebuild working features. Follow the plan in `~/Downloads/TruCare_Phase_Plan/` (`WORKING_RULES.md`, `PHASE_*.md`, `PROGRESS_LOG.md`) and keep `NOTES.md` current.
+
+## Stack
+- Frontend: React 18, Vite 6, Tailwind 3 (dashboards still use inline styles), react-router 7, react-icons, recharts.
+- Backend: `server.js` — Express 5 + Socket.IO 4 on port 4000. Serves `dist/` in production. WebRTC signalling, emotion/AI proxies, Twilio token routes.
+- Firebase 11: Auth (Google, phone OTP), Firestore, Storage. Project `trucare-76365`. Config in `src/config/firebase.js`.
+- AI: Gemini 2.5 Flash via `src/services/gemini.js` (being moved server-side in step 1.4).
+- Python: `cv/` (facial emotion, scheduled for removal in 1.2), `voice_api/` (optional FastAPI TTS/STT).
+
+## Run
+```bash
+npm install
+npm run dev        # Vite on http://localhost:5173, proxies /api -> :4000
+npm run server     # node server.js on :4000 (Socket.IO + API)
+npm run build      # production build to dist/
+npm run lint       # eslint (baseline counts in NOTES.md)
+```
+Env vars go in `.env` / `.env.local` (git-ignored). Template: `.env.example` (step 0.3).
+
+## Firestore collections in use
+`userProfiles/{uid}` (+ `moods/{date}`), `scheduledChats`, `chats/{doctorId_patientId}/messages`, `chat_reports`, `mental_health_test_results`, `users/{doctorId}/patients/{patientId}/notes/{sessionId}`. Never rename or move these; add fields and new collections instead.
+
+## Rules
+- **Never commit secrets.** No real keys in code, no `.env` files in git, no secrets in logs. Keys found in history must be rotated.
+- **One plan step per commit**, message `step X.Y: short title`. Tick the box in the phase file and add a line to `PROGRESS_LOG.md` before committing.
+- Do one step at a time, in order. Read the code a step touches before changing it. Verify the step's *Done when* yourself.
+- Stop and ask before deleting outside a step's scope, changing the data model in a way that loses data, deploying, or anything needing a key or account. Blocked items go in `NOTES.md` under "Waiting on the team".
+- Keep the existing UI style and components; don't rewrite working parts a step doesn't mention.
+- **TruCare NGO (Phases 6–9) has no AI and no emotion detection.** Never add Gemini or the emotion service to it.
+- Use Firebase emulators and test projects before production changes.
+
+## Known state
+See `NOTES.md` (baseline, broken items, security findings, waiting-on-team) and `~/Downloads/TruCare_Phase_Plan/AUDIT_REPORT.md` (full audit and per-task classification).
