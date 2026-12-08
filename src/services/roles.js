@@ -37,7 +37,7 @@ export const requestRole = async (user, role = null) => {
     throw new RoleRequestError(data.error || `Sign-up failed (${res.status})`, { status: res.status, code: data.code, role: data.role || null });
   }
   if (data.changed) await user.getIdToken(true);
-  return { role: data.role || null, status: data.status || null };
+  return { role: data.role || null, status: data.status || null, changed: Boolean(data.changed) };
 };
 
 /**
@@ -49,7 +49,11 @@ export const resolveUserRole = async (user) => {
   const { claims } = await user.getIdTokenResult();
   if (claims.role) return { role: claims.role, status: claims.status || null };
   try {
-    return await requestRole(user, null);
+    const result = await requestRole(user, null);
+    // The claim already existed on the server (e.g. set by the backfill) but this cached
+    // token predates it: refresh so Firestore rules see the role (step 1.7)
+    if (result.role && !result.changed) await user.getIdToken(true);
+    return { role: result.role, status: result.status };
   } catch (err) {
     console.error('Could not resolve role:', err.code || err.message);
     return { role: null, status: null };

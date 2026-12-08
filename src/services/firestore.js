@@ -20,19 +20,8 @@ export const saveUserProfile = async (user) => {
   await setDoc(userRef, data, { merge: true });
 };
 
-export const isEmailRoleConflict = async (email, role) => {
-  // Query for any user with this email
-  const q = query(collection(db, 'userProfiles'), where('email', '==', email));
-  const querySnapshot = await getDocs(q);
-  if (querySnapshot.empty) return false;
-  for (const docSnap of querySnapshot.docs) {
-    const data = docSnap.data();
-    if (data.role && data.role !== role) {
-      return true;
-    }
-  }
-  return false;
-};
+// isEmailRoleConflict was removed in step 1.7: the check now runs on the server
+// (POST /api/auth/register), because the rules no longer allow searching other profiles.
 
 export const getAllDoctors = async () => {
   const q = query(collection(db, 'userProfiles'), where('role', '==', 'doctor'));
@@ -159,11 +148,13 @@ export const saveMentalHealthTest = async (userId, answers, extraData = {}) => {
   }
 };
 
-export const getChatReportsForPatient = async (patientId) => {
+// Reports for one patient written by one doctor (step 1.7: doctors see only their own reports)
+export const getChatReportsForPatient = async (patientId, doctorId) => {
   try {
     const reportsQuery = query(
       collection(db, 'chat_reports'),
-      where('patientId', '==', patientId)
+      where('patientId', '==', patientId),
+      where('doctorId', '==', doctorId)
     );
     const querySnapshot = await getDocs(reportsQuery);
     const reports = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));

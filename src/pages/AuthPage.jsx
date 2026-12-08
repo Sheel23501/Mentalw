@@ -14,7 +14,7 @@ import { db } from '../config/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { storage } from '../config/firebase';
 import { ref, uploadBytes } from 'firebase/storage';
-import { saveUserProfile, isEmailRoleConflict } from '../services/firestore';
+import { saveUserProfile } from '../services/firestore';
 import { requestRole } from '../services/roles.js';
 
 function AuthPage() {
@@ -117,12 +117,7 @@ function AuthPage() {
     try {
       if (confirmationResultObj) {
         const result = await confirmationResultObj.confirm(otp);
-        // Check for email-role conflict
-        const conflict = await isEmailRoleConflict(result.user.email, userType);
-        if (conflict) {
-          setError(ROLE_CONFLICT_MESSAGE);
-          return;
-        }
+        // Email/role conflicts are checked by the server in requestRole (step 1.7)
         await finishSignIn(result.user);
       } else {
         setError("Please send OTP first.");
@@ -138,12 +133,7 @@ function AuthPage() {
     try {
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
-      // Check for email-role conflict
-      const conflict = await isEmailRoleConflict(result.user.email, userType);
-      if (conflict) {
-        setError(ROLE_CONFLICT_MESSAGE);
-        return;
-      }
+      // Email/role conflicts are checked by the server in requestRole (step 1.7)
       await finishSignIn(result.user);
     } catch (error) {
       setError(error.message);

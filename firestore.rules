@@ -1,0 +1,125 @@
+rules_version = '2';
+
+// TruCare Institutions — Firestore security rules (step 1.7).
+// Roles come from Auth custom claims set by the server (step 1.6): request.auth.token.role
+// is 'patient', 'doctor' or 'admin'. userProfiles/{uid}.role is a server-written copy and
+// can't be changed by the client. Anything not matched below is denied.
+//
+// Deploy only after the role backfill (scripts/backfill-claims.js), otherwise users without
+// a role claim — including every existing doctor — lose access. See NOTES.md.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function role() { return signedIn() ? request.auth.token.get('role', '') : ''; }
+    function isDoctor() { return role() == 'doctor'; }
+    function isAdmin() { return role() == 'admin'; }
+    function isOwner(userId) { return signedIn() && uid() == userId; }
+
+    // Fields only the server (Admin SDK) or an admin may set on a profile
+    function protectedProfileFields() { return ['role', 'approvalStatus', 'roleUpdatedAt']; }
+    function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // ---------- profiles ----------
+    match /userProfiles/{userId} {
+      // Own profile; any signed-in user may see doctors (doctor list); doctors may see
+      // patients (All Patients tab, kept by team decision); admins see all.
+      allow get: if isOwner(userId)
+        || isAdmin()
+        || (signedIn() && resource.data.role == 'doctor')
+        || (isDoctor() && resource.data.role == 'patient');
+      allow list: if isAdmin()
+        || (signedIn() && resource.data.role == 'doctor')
+        || (isDoctor() && resource.data.role == 'patient');
+
+      allow create: if isOwner(userId)
+        && !request.resource.data.keys().hasAny(protectedProfileFields());
+      allow update: if (isOwner(userId) && !changedKeys().hasAny(protectedProfileFields()))
+        || (isAdmin() && changedKeys().hasOnly(['approvalStatus', 'updatedAt']));
+      allow delete: if false;
+
+      match /moods/{date} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // ---------- appointments ----------
+    match /scheduledChats/{appointmentId} {
+      allow read: if (signedIn() && (resource.data.patientId == uid() || resource.data.doctorId == uid()))
+        || isAdmin();
+      allow create: if signedIn() && request.resource.data.patientId == uid();
+      // The doctor confirms / cancels / completes; nothing else changes
+      allow update: if signedIn() && resource.data.doctorId == uid()
+        && changedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---------- chats ----------
+    // Chat id is either `${doctorId}_${patientId}` or an appointment id; access is by the
+    // participants list, with the id pattern as a fallback for chats created without one.
+    match /chats/{chatId} {
+      function isParticipant() {
+        return signedIn() && (uid() in resource.data.get('participants', []) || uid() in chatId.split('_'));
+      }
+      // A chat that doesn't exist yet may be looked up (createOrGetChat, doc listeners)
+      allow get: if signedIn() && (resource == null || isParticipant() || isAdmin());
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.participants is list
+        && request.resource.data.participants.size() == 2
+        && uid() in request.resource.data.participants;
+      allow update: if isParticipant() && !changedKeys().hasAny(['participants']);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function inChat() {
+          return signedIn() && (
+            uid() in get(/databases/$(database)/documents/chats/$(chatId)).data.get('participants', [])
+            || uid() in chatId.split('_'));
+        }
+        allow read: if inChat() || isAdmin();
+        // Own messages, or call notices the app posts as 'system'
+        allow create: if inChat() && (
+          request.resource.data.senderId == uid()
+          || (request.resource.data.senderId == 'system' && request.resource.data.senderRole == 'system'));
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- session reports (transcript + AI summary) ----------
+    // Only the doctor who wrote the report (team decision: own reports only) and admins.
+    match /chat_reports/{reportId} {
+      allow read: if (signedIn() && resource.data.doctorId == uid()) || isAdmin();
+      allow create: if isDoctor() && request.resource.data.doctorId == uid();
+      allow update, delete: if false;
+    }
+
+    // ---------- self-assessment ----------
+    match /mental_health_tests/{testId} {
+      allow read: if (signedIn() && resource.data.userId == uid()) || isAdmin();
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow update, delete: if false;
+    }
+    match /mental_health_test_results/{resultId} {
+      // Doctors may read patients' results (kept by team decision)
+      allow read: if (signedIn() && (resource.data.userId == uid() || isDoctor())) || isAdmin();
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow update, delete: if false;
+    }
+
+    // ---------- per-user subcollections under users/ ----------
+    match /users/{userId} {
+      match /testResults/{resultId} {
+        allow read, write: if isOwner(userId);
+      }
+      // Session notes: only the doctor whose id is in the path
+      match /patients/{patientId}/notes/{sessionId} {
+        allow read, create, update: if isOwner(userId) && isDoctor();
+        allow delete: if false;
+      }
+    }
+  }
+}

@@ -99,6 +99,15 @@ export const registerRole = async (uid, requestedRole = null) => {
       role = legacyRole;
       source = 'profile';
     } else if (requestedRole) {
+      // Same email already registered under another account with a different role
+      // (moved here from the browser in step 1.7: the rules no longer let clients search profiles)
+      if (user.email) {
+        const sameEmail = await adminDb().collection(PROFILES).where('email', '==', user.email).get();
+        const other = sameEmail.docs.find((d) => d.id !== uid && d.get('role') && d.get('role') !== requestedRole);
+        if (other) {
+          throw new RoleError('This email is already registered with a different role', 409, 'ROLE_CONFLICT', { role: other.get('role') });
+        }
+      }
       role = requestedRole;
       source = 'request';
     } else {

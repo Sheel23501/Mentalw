@@ -823,7 +823,7 @@ const DoctorDashboard = () => {
     setHistoryLoading(true);
     try {
       const [chats, tests] = await Promise.all([
-        getChatReportsForPatient(patient.id).catch(() => []),
+        getChatReportsForPatient(patient.id, currentUser.uid).catch(() => []),
         getMentalHealthTestResultsForUser(patient.id).catch(() => [])
       ]);
       
