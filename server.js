@@ -12,6 +12,7 @@ import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { chatWithCompanion, analyzeChatSession, isConfigured as isGeminiConfigured, GeminiError } from './server/ai.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
+import cron from 'node-cron';
 
 // Load environment variables
 dotenv.config(); // loads .env by default
@@ -40,6 +41,7 @@ const { scoreChatMessage, scoreAiMessage, ScoreError } = await import('./server/
 const { adminApisAvailable } = await import('./server/firebaseAdmin.js');
 const booking = await import('./server/booking.js');
 const appointments = await import('./server/appointments.js');
+const reminders = await import('./server/reminders.js');
 
 // ============== CORS ==============
 // Allowed browser origins: ALLOWED_ORIGINS (comma-separated, e.g. https://app.example.org)
@@ -641,6 +643,21 @@ if (fs.existsSync(distPath)) {
   console.log('📂 Serving static frontend from /dist');
 }
 
+/**
+ * Session reminders (step 3.6): every 15 minutes (REMINDER_CRON, "off" to disable) send the
+ * 24-hour and 1-hour reminders that are due, as in-app notifications plus email when SMTP is set.
+ */
+let reminderTask = null;
+if (reminders.remindersEnabled() && adminApisAvailable()) {
+  reminderTask = cron.schedule(reminders.REMINDER_CRON, async () => {
+    try {
+      await reminders.runReminders();
+    } catch (err) {
+      console.error('[reminders] run failed:', err.message);
+    }
+  }, { name: 'session-reminders', noOverlap: true });
+}
+
 httpServer.listen(PORT, () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);
   console.log('📡 WebRTC Signaling Server ready (Socket.IO)');
@@ -651,6 +668,7 @@ httpServer.listen(PORT, () => {
   console.log('  POST /api/emotion/text - Emotion + risk for one message (proxy to the emotion service)');
   console.log('  GET /api/counsellors/free-this-week - Free sessions per counsellor, next 7 days');
   console.log('  GET /api/counsellors/:id/slots, POST /api/appointments[/:id/cancel|/:id/reschedule] - Slot booking');
+  console.log(reminderTask ? `⏰ Session reminders: cron "${reminders.REMINDER_CRON}", ${reminders.describeEmail()}` : '⏰ Session reminders: off (REMINDER_CRON=off or no Admin SDK credentials)');
   console.log('  POST /api/auth/register - Set the caller\'s role claim (patient | doctor)');
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');

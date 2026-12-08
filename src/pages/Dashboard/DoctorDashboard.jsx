@@ -24,6 +24,7 @@ import { analyzeChatSession } from '../../services/gemini.js';
 import { useSocket } from '../../contexts/SocketContext';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../../config/firebase';
+import NotificationBell from '../../components/dashboard/NotificationBell';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const Sidebar = ({ activeTab, setActiveTab, doctorName, doctorPhoto, onLogout }) => {
@@ -1188,6 +1189,7 @@ const DoctorDashboard = () => {
         <div style={{ background: 'linear-gradient(135deg, #2d4a3e 0%, #3d6655 40%, #4a7c65 100%)', padding: '32px 40px 28px', position: 'relative', overflow: 'hidden' }}>
           <div style={{ position: 'absolute', top: '-60px', right: '-60px', width: '240px', height: '240px', borderRadius: '50%', background: 'rgba(255,255,255,0.04)' }} />
           <div style={{ position: 'absolute', bottom: '-40px', left: '30%', width: '160px', height: '160px', borderRadius: '50%', background: 'rgba(255,255,255,0.03)' }} />
+          <NotificationBell userId={currentUser?.uid} />
           <p style={{ color: 'rgba(74,222,128,0.9)', fontSize: '12px', fontWeight: 600, letterSpacing: '1.5px', textTransform: 'uppercase', marginBottom: '6px', position: 'relative' }}>
             {activeTab === 'overview' ? 'Doctor Dashboard' : activeTab === 'appointments' ? 'Appointment Management' : activeTab === 'patients' ? 'Patient Management' : 'Your Profile'}
           </p>

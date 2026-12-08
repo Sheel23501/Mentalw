@@ -148,6 +148,7 @@ export const rescheduleAppointment = async (user, appointmentId, start) => {
       sessionLength: availability.sessionLength, status: 'Scheduled', slotLockId: newLockRef.id,
       rescheduledAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       rescheduleHistory: FieldValue.arrayUnion(previous),
+      reminders: FieldValue.delete(), // step 3.6: the new time gets its own reminders
     };
     tx.update(apptRef, updated);
   });

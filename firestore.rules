@@ -156,6 +156,17 @@ service cloud.firestore {
       allow create, delete: if false;
     }
 
+    // ---------- in-app notifications (step 3.6) ----------
+    // Written by the server (session reminders). Each user reads only their own and may only
+    // mark them read; nobody creates or deletes them from a client.
+    match /notifications/{notificationId} {
+      allow read: if signedIn() && resource.data.userId == uid();
+      allow update: if signedIn() && resource.data.userId == uid()
+        && changedKeys().hasOnly(['read', 'readAt'])
+        && request.resource.data.read == true;
+      allow create, delete: if false;
+    }
+
     // ---------- self-assessment ----------
     match /mental_health_tests/{testId} {
       allow read: if (signedIn() && resource.data.userId == uid()) || isAdmin();

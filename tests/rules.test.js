@@ -72,6 +72,7 @@ beforeEach(async () => {
 
     await db.doc('chat_reports/r1').set({ doctorId: DOCTOR_A, patientId: PATIENT_A, messages: [] });
     await db.doc('alerts/al1').set({ patientId: PATIENT_A, doctorId: DOCTOR_A, level: 'high', status: 'open', count: 1 });
+    await db.doc('notifications/n1').set({ userId: PATIENT_A, type: 'session_reminder', title: 'Session in 1 hour', read: false });
     await db.doc('alerts/al2').set({ patientId: PATIENT_B, doctorId: null, level: 'high', status: 'open', count: 1 });
 
     await db.doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).set({ note: 'private note' });
@@ -212,6 +213,27 @@ describe('risk alerts (step 2.5)', () => {
     await assertFails(doctorA().collection('alerts').add({ patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'open' }));
     await assertFails(doctorA().doc('alerts/al1').delete());
     await assertFails(admin().doc('alerts/al1').delete());
+  });
+});
+
+describe('notifications (step 3.6)', () => {
+  test('a user reads only their own notifications', async () => {
+    await assertSucceeds(patientA().doc('notifications/n1').get());
+    await assertSucceeds(patientA().collection('notifications').where('userId', '==', PATIENT_A).where('read', '==', false).get());
+    await assertFails(patientB().doc('notifications/n1').get());
+    await assertFails(patientB().collection('notifications').where('read', '==', false).get());
+    await assertFails(doctorA().doc('notifications/n1').get());
+  });
+  test('the owner may only mark it read', async () => {
+    await assertSucceeds(patientA().doc('notifications/n1').update({ read: true, readAt: 1 }));
+    await assertFails(patientA().doc('notifications/n1').update({ title: 'changed' }));
+    await assertFails(patientA().doc('notifications/n1').update({ userId: PATIENT_B }));
+    await assertFails(patientB().doc('notifications/n1').update({ read: true }));
+  });
+  test('no client creates or deletes notifications', async () => {
+    await assertFails(patientA().collection('notifications').add({ userId: PATIENT_A, read: false }));
+    await assertFails(doctorA().collection('notifications').add({ userId: PATIENT_A, read: false }));
+    await assertFails(patientA().doc('notifications/n1').delete());
   });
 });
 

@@ -16,6 +16,7 @@ import { profileSpecialisations, profileLanguages, SPECIALISATIONS, LANGUAGES, G
 import { filterCounsellors, optionsFrom, activeFilterCount, EMPTY_FILTERS } from '../utils/counsellorFilters';
 import { getFreeThisWeek, bookAppointment, cancelAppointment, rescheduleAppointment, CHANGE_CUTOFF_HOURS } from '../services/booking';
 import SlotPicker from '../components/dashboard/SlotPicker.jsx';
+import NotificationBell from '../components/dashboard/NotificationBell.jsx';
 import { istInstant, toMinutes } from '../utils/availability';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
@@ -1154,6 +1155,7 @@ const Dashboard = () => {
         <div style={{ background: 'linear-gradient(135deg, #2d4a3e 0%, #3d6655 40%, #4a7c65 100%)', padding: '32px 40px 28px', position: 'relative', overflow: 'hidden' }}>
           <div style={{ position: 'absolute', top: '-60px', right: '-60px', width: '240px', height: '240px', borderRadius: '50%', background: 'rgba(255,255,255,0.04)' }} />
           <div style={{ position: 'absolute', bottom: '-40px', left: '30%', width: '160px', height: '160px', borderRadius: '50%', background: 'rgba(255,255,255,0.03)' }} />
+          <NotificationBell userId={currentUser?.uid} />
           <p style={{ color: 'rgba(74,222,128,0.9)', fontSize: '12px', fontWeight: 600, letterSpacing: '1.5px', textTransform: 'uppercase', marginBottom: '6px', position: 'relative' }}>
             {currentHeader.subtitle}
           </p>
