@@ -15,6 +15,7 @@ import MentalHealthTest from './pages/Dashboard/MentalHealthTest.jsx';
 import AIChat from './pages/AIChat.jsx';
 import AdminPanel from './pages/AdminPanel.jsx';
 import OrgAdminPanel from './pages/OrgAdminPanel.jsx';
+import LegalPage from './pages/Legal.jsx';
 
 // Basic placeholder components to avoid errors for now
 const Login = () => <div>Login Page</div>;
@@ -59,6 +60,8 @@ function App() {
             <IncomingCallNotification />
             <Routes>
               <Route path="/" element={<Home />} />
+              <Route path="/privacy" element={<LegalPage which="privacy" />} />
+              <Route path="/terms" element={<LegalPage which="terms" />} />
               <Route path="/login" element={<AuthPage />} />
               <Route path="/signup" element={<AuthPage />} />
               

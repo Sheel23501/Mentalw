@@ -671,6 +671,9 @@ const PatientProfileTab = ({ currentUser }) => {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  // Step 5.5: AI emotion & risk analysis consent (off switch). Default on unless turned off.
+  const [aiConsent, setAiConsent] = useState(true);
+  const [consentSaving, setConsentSaving] = useState(false);
   const [form, setForm] = useState({
     displayName: currentUser?.displayName || '',
     phone: '',
@@ -698,6 +701,7 @@ const PatientProfileTab = ({ currentUser }) => {
             address: profile.address || '',
             bio: profile.bio || '',
           }));
+          setAiConsent(profile.aiAnalysisConsent !== false);
         }
       } catch (e) {
         // silently fail
@@ -718,6 +722,21 @@ const PatientProfileTab = ({ currentUser }) => {
       console.error('Failed to save profile:', e);
     }
     setSaving(false);
+  };
+
+  const toggleAiConsent = async () => {
+    const uid = currentUser?.uid; // eslint-disable-line react/prop-types
+    if (!uid || consentSaving) return;
+    const next = !aiConsent;
+    setAiConsent(next);
+    setConsentSaving(true);
+    try {
+      await updateUserProfile(uid, { aiAnalysisConsent: next, aiAnalysisConsentAt: new Date().toISOString() });
+    } catch (e) {
+      console.error('Failed to save AI analysis consent:', e);
+      setAiConsent(!next);
+    }
+    setConsentSaving(false);
   };
 
   const field = (label, key, placeholder, type = 'text', textarea = false) => (
@@ -814,6 +833,41 @@ const PatientProfileTab = ({ currentUser }) => {
           <div>{field('Address', 'address', 'City, State')}</div>
         </div>
         {field('Bio / Notes', 'bio', 'Tell us a bit about yourself...', 'text', true)}
+      </div>
+
+      {/* Privacy & AI card (step 5.5) */}
+      <div style={{ background: 'white', borderRadius: '20px', padding: '28px', boxShadow: '0 2px 12px rgba(0,0,0,0.06)', border: '1px solid rgba(0,0,0,0.05)', marginTop: '24px' }}>
+        <h2 style={{ color: '#1f2937', fontWeight: 700, fontSize: '18px', marginBottom: '6px' }}>Privacy & AI</h2>
+        <p style={{ color: '#6b7280', fontSize: '13px', marginBottom: '20px' }}>Control how TruCare uses AI with your messages.</p>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '20px', padding: '16px', background: '#f9fafb', borderRadius: '14px', border: '1px solid #f3f4f6' }}>
+          <div style={{ flex: 1 }}>
+            <p style={{ color: '#1f2937', fontWeight: 600, fontSize: '14px', marginBottom: '4px' }}>AI emotion &amp; risk analysis</p>
+            <p style={{ color: '#6b7280', fontSize: '12px', lineHeight: 1.5 }}>
+              When on, your messages to the AI companion are analysed so it can respond to how you feel and
+              reach out if you&apos;re in crisis. Only the result is stored, never your message text. Turn it off
+              to chat without any analysis.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={aiConsent}
+            aria-label="AI emotion and risk analysis"
+            data-testid="ai-consent-toggle"
+            onClick={toggleAiConsent}
+            disabled={consentSaving}
+            style={{
+              flexShrink: 0, width: '52px', height: '30px', borderRadius: '15px', border: 'none', position: 'relative',
+              cursor: consentSaving ? 'default' : 'pointer', transition: 'background 0.2s',
+              background: aiConsent ? 'linear-gradient(135deg, #4a7c65, #3d6655)' : '#d1d5db', opacity: consentSaving ? 0.6 : 1,
+            }}
+          >
+            <span style={{ position: 'absolute', top: '3px', left: aiConsent ? '25px' : '3px', width: '24px', height: '24px', borderRadius: '50%', background: 'white', transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
+          </button>
+        </div>
+        <p style={{ color: '#9ca3af', fontSize: '12px', marginTop: '12px' }} data-testid="ai-consent-state">
+          AI analysis is {aiConsent ? 'on' : 'off'}.
+        </p>
       </div>
     </div>
   );

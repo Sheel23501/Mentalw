@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import React, { useState, useRef, useEffect } from 'react';
 import { FiMail, FiPhone, FiMapPin, FiFacebook, FiTwitter, FiInstagram, FiLinkedin } from 'react-icons/fi';
 
@@ -60,6 +61,8 @@ const Footer = () => {
               <li className="hover:text-gray-900 cursor-pointer transition-colors duration-200">About Us</li>
               <li className="hover:text-gray-900 cursor-pointer transition-colors duration-200">Services</li>
               <li className="hover:text-gray-900 cursor-pointer transition-colors duration-200">Contact</li>
+              <li><Link to="/privacy" className="hover:text-gray-900 transition-colors duration-200">Privacy Policy</Link></li>
+              <li><Link to="/terms" className="hover:text-gray-900 transition-colors duration-200">Terms of Service</Link></li>
             </ul>
           </div>
 
@@ -86,9 +89,12 @@ const Footer = () => {
         </div>
 
         {/* Bottom Bar */}
-        <div className="mt-12 pt-8 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between space-y-4 sm:space-y-0">
+        <p className="mt-10 text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg px-4 py-2 text-center">
+          TruCare is not an emergency service. In a crisis, call a helpline or your local emergency number.
+        </p>
+        <div className="mt-6 pt-8 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between space-y-4 sm:space-y-0">
           <p className="text-gray-500 text-sm">
-            © {new Date().getFullYear()} TruCare. All rights reserved.
+            © {new Date().getFullYear()} TruCare. All rights reserved. · <Link to="/privacy" className="hover:text-gray-900">Privacy</Link> · <Link to="/terms" className="hover:text-gray-900">Terms</Link>
           </p>
           <div className="flex space-x-4">
             <a href="#" className="text-gray-500 hover:text-gray-900 transition-colors duration-200"><FiFacebook className="h-6 w-6" /></a>

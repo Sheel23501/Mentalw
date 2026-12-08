@@ -20,6 +20,9 @@ import { storage } from '../config/firebase';
 import { ref, uploadBytes } from 'firebase/storage';
 import { saveUserProfile } from '../services/firestore';
 import { requestRole } from '../services/roles.js';
+import { Link } from 'react-router-dom';
+import { updateUserProfile } from '../services/firestore';
+import { TERMS_VERSION } from './Legal.jsx';
 
 function AuthPage() {
   const [method, setMethod] = useState('email');
@@ -32,6 +35,7 @@ function AuthPage() {
   const [busy, setBusy] = useState(false);
   const [userType, setUserType] = useState('patient');
   const [inviteCode, setInviteCode] = useState(''); // step 5.1: optional organisation invite code
+  const [acceptedTerms, setAcceptedTerms] = useState(false); // step 5.5: terms accepted at sign-up
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState('');
   const [verificationId, setVerificationId] = useState(null);
@@ -74,6 +78,9 @@ function AuthPage() {
       return;
     }
     await saveUserProfile(user);
+    // Step 5.5: record the user's acceptance of the terms (set on every sign-up path)
+    try { await updateUserProfile(user.uid, { termsAcceptedAt: new Date().toISOString(), termsVersion: TERMS_VERSION }); }
+    catch (e) { console.warn('Could not record terms acceptance:', e.code || e.message); }
     // Force reload to ensure AuthContext picks up the new role claim
     window.location.reload();
   };
@@ -204,6 +211,7 @@ function AuthPage() {
     if (emailMode === 'signup') {
       if (password.length < 8) return setError('Please choose a password of at least 8 characters.');
       if (password !== confirmPassword) return setError('The passwords do not match.');
+      if (!acceptedTerms) return setError('Please accept the Terms of Service and Privacy Policy to create an account.');
     }
     setBusy(true);
     try {
@@ -298,6 +306,13 @@ function AuthPage() {
           <p className="mt-1 text-xs text-gray-400 text-center">Using your college or company email? You join your institution automatically.</p>
         </div>
 
+        {/* Step 5.5: click-through consent for Google/phone sign-up (email sign-up uses a checkbox) */}
+        <p className="text-center text-xs text-gray-400">
+          By continuing with Google or phone, you agree to our{' '}
+          <Link to="/terms" target="_blank" className="text-green-700 hover:underline">Terms</Link> and{' '}
+          <Link to="/privacy" target="_blank" className="text-green-700 hover:underline">Privacy Policy</Link>.
+        </p>
+
         {/* Auth Methods */}
         <div className="space-y-4">
           <button
@@ -368,12 +383,19 @@ function AuthPage() {
                 />
               )}
 
+              {emailMode === 'signup' && (
+                <label className="flex items-start gap-2 text-sm text-gray-600">
+                  <input type="checkbox" aria-label="Accept terms" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} className="mt-0.5" />
+                  <span>I agree to the <Link to="/terms" target="_blank" className="text-green-700 hover:underline">Terms of Service</Link> and <Link to="/privacy" target="_blank" className="text-green-700 hover:underline">Privacy Policy</Link>.</span>
+                </label>
+              )}
+
               {error && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
               {info && <p className="text-sm text-green-700 bg-green-50 p-3 rounded-lg">{info}</p>}
 
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || (emailMode === 'signup' && !acceptedTerms)}
                 className="w-full flex items-center justify-center space-x-2 py-3 px-4 rounded-xl text-sm font-medium text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all duration-200 disabled:opacity-60"
               >
                 {busy ? 'Please wait…' : emailMode === 'signup' ? 'Create account' : emailMode === 'reset' ? 'Send reset link' : 'Sign in'}

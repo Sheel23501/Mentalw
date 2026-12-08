@@ -47,6 +47,10 @@ const Home = () => {
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[150vw] h-40 sm:h-64 bg-gradient-to-b from-green-100/80 to-transparent rounded-b-3xl blur-2xl" />
       </div>
       <div className="container mx-auto px-2 sm:px-4 md:px-6 lg:px-8 py-4 sm:py-8 relative z-10">
+        {/* Not an emergency service (step 5.5) */}
+        <div role="note" data-testid="home-emergency" className="mx-auto max-w-3xl mt-4 mb-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-center">
+          <p className="text-sm text-red-700"><span className="font-semibold">TruCare is not an emergency service.</span> In a crisis, call a helpline or your local emergency number.</p>
+        </div>
         {/* Hero Section */}
         <section className="w-full bg-green-50 flex flex-col items-center justify-center pt-12 sm:pt-20 pb-16 sm:pb-24 px-2">
           {/* Badge */}

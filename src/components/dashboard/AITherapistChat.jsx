@@ -7,6 +7,7 @@ import { useVoiceAssistant } from '../../utils/useVoiceAssistant';
 import CrisisBanner from './CrisisBanner.jsx';
 import { useAuth } from '../../contexts/AuthContext';
 import { loadLatestChat, newChatId } from '../../services/aiChats';
+import { updateUserProfile } from '../../services/firestore';
 import HandoffPanel from './HandoffPanel.jsx';
 
 // Step 4.6: shown at the top of the chat at all times
@@ -64,6 +65,26 @@ const AITherapistChat = ({ autoOpen = false }) => {
   const [handoffCount, setHandoffCount] = useState(0);
   const openHandoff = (why) => { setHandoff(why); setHandoffCount((n) => n + 1); };
   const [currentTip, setCurrentTip] = useState(null);
+
+  // Step 5.5: consent for AI emotion & risk analysis. null = not decided yet (ask before the
+  // first message); true = analyse (crisis detection on); false = reply only, no analysis.
+  // Mirrors userProfiles.aiAnalysisConsent; the settings tab has the off switch.
+  const [aiConsent, setAiConsent] = useState(
+    currentUser?.aiAnalysisConsent === undefined ? null : currentUser.aiAnalysisConsent
+  );
+  const [savingConsent, setSavingConsent] = useState(false);
+  const decideConsent = async (allow) => {
+    setAiConsent(allow);
+    if (!uid) return;
+    setSavingConsent(true);
+    try {
+      await updateUserProfile(uid, { aiAnalysisConsent: allow, aiAnalysisConsentAt: new Date().toISOString() });
+    } catch (err) {
+      console.error('Could not save AI analysis consent:', err?.message || err);
+    } finally {
+      setSavingConsent(false);
+    }
+  };
 
   // Voice assistant hook
   const {
@@ -186,8 +207,9 @@ const AITherapistChat = ({ autoOpen = false }) => {
           content: msg.content
         }));
 
-      // Get AI response with emotion analysis; the server saves the exchange under chatId (4.6)
-      const result = await getGeminiResponse(conversationHistory, {}, chatId);
+      // Get AI response; when the user has turned analysis off (5.5) the server skips emotion
+      // scoring and crisis detection. The server saves the exchange under chatId (4.6).
+      const result = await getGeminiResponse(conversationHistory, { skipEmotionAnalysis: aiConsent === false }, chatId);
       if (typeof result === 'object' && chatId) {
         setHistoryNotice(result.history_saved === false ? 'This conversation is not being saved right now.' : '');
       }
@@ -298,6 +320,46 @@ const AITherapistChat = ({ autoOpen = false }) => {
   return (
     <div className="relative bg-white rounded-2xl shadow-xl border border-green-100 flex flex-col h-[600px] overflow-hidden">
       {handoff && <HandoffPanel key={handoffCount} reason={handoff} chatId={chatId} onClose={() => setHandoff(null)} />}
+
+      {/* Step 5.5: ask consent for AI analysis before the first message */}
+      {aiConsent === null && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/95 px-6" data-testid="ai-consent-gate">
+          <div className="max-w-sm text-center">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-green-100">
+              <BsRobot className="h-6 w-6 text-green-600" />
+            </div>
+            <h3 className="mb-2 text-lg font-semibold text-gray-900">Before we start</h3>
+            <p className="mb-4 text-sm text-gray-600">
+              TruCare can analyse your messages for emotion and risk so it can offer the right support
+              and reach out if you&apos;re in crisis. Your messages aren&apos;t stored for this analysis — only
+              the result. You can turn this off any time in Settings.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => decideConsent(true)}
+                disabled={savingConsent}
+                data-testid="ai-consent-allow"
+                className="w-full rounded-xl bg-gradient-to-r from-green-500 to-green-600 py-3 text-sm font-semibold text-white hover:from-green-600 hover:to-green-700 disabled:opacity-50"
+              >
+                Allow analysis
+              </button>
+              <button
+                type="button"
+                onClick={() => decideConsent(false)}
+                disabled={savingConsent}
+                data-testid="ai-consent-decline"
+                className="w-full rounded-xl border border-gray-200 bg-white py-3 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Chat without analysis
+              </button>
+            </div>
+            <p className="mt-3 text-[11px] text-gray-400">
+              Either way you can talk to the AI companion. This is not an emergency service.
+            </p>
+          </div>
+        </div>
+      )}
       {/* Header */}
       <div className="bg-gradient-to-r from-green-500 to-green-600 text-white px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
