@@ -13,7 +13,7 @@ What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB sin
 - **Placeholder pages still routed**: `/dashboard/chat` → `ChatPage.jsx` stub. `TestPage.jsx`, `Login`/`Signup` placeholders in `App.jsx` are unused.
 - **Seven zero-byte files**: `src/components/PatientHistory.jsx`, `src/components/ui/{Loading,Modal,Toast}.jsx`, `src/services/{auth,storage}.js`, `src/utils/validation.js`. `README_DEMO.md` is empty.
 - **Dead/duplicate code**: `ai.js` (old signalling server), `test-webrtc.js`, `test-gemini.js`, `src/chatbot/openai.js`, `src/services/twilio.js` (expects Twilio secrets in the browser; unused by the call flow).
-- **Repo weight**: `cv/.venv_py311` (503 MB, 14,193 files) and `tmp_uploads/` are tracked; `.git` is 101 MB. Deleting the folders will not shrink `.git`.
+- ~~Repo weight~~: fixed in step 1.1 (see "History rewrite" below). Working tree ≈5 MB, `.git` ≈2 MB.
 - **Video calls use STUN only** (no TURN); calls between different networks will usually fail to connect.
 - **UI/prompt mismatch**: UI says "AI Therapist", Gemini prompt says it is not a therapist; no "not an emergency service" notice anywhere; helplines are US numbers (988, 741741).
 - **Facial emotion monitor** opens the camera into a hidden `<video>` when toggled; runs on patient dashboard, AI chat and doctor dashboard.
@@ -21,7 +21,7 @@ What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB sin
 - Ruled out: the server does **not** crash without Twilio env vars (verified).
 
 ### Security (summary; details in AUDIT_REPORT.md §3)
-- Real keys exist in git history (`.env`, `server.js`, `firebase.js`, `Dockerfile`, `AI_CHAT_USAGE_GUIDE.md`). Rotate them.
+- Real keys existed in git history and were scrubbed in step 1.1, but the repo was public, so they must still be **rotated** (Google API keys for Firebase and Gemini, Twilio Account SID and Auth Token).
 - Roles are chosen and written by the browser; `AuthContext` trusts the Firestore field.
 - No `firestore.rules` / `firebase.json` in the repo.
 - Gemini key shipped in the bundle; Gemini safety settings all `BLOCK_NONE`.
@@ -32,6 +32,13 @@ What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB sin
 
 ### npm audit baseline
 36 vulnerabilities (4 critical, 21 high). Direct deps flagged: `vite`, `react-router-dom`, `postcss`, plus `multer` 1.x (deprecated). Address with the dependency work in Phase 1, not now.
+
+## History rewrite (step 1.1, 8 Dec 2026)
+History was rewritten with `git filter-repo` and force-pushed to all branches on `origin`:
+- Removed from every commit: `cv/`, `tmp_uploads/`, `AI_visuals/`, `AI_visuals.zip`, the four root PNGs, `.env`.
+- Replaced in every commit: Google API keys (`AIza…`), Twilio Account SID (`AC…`), Twilio Auth Token → `***REMOVED***`.
+- All commit hashes changed. **Every teammate must delete their local clone and clone again.** Do not `git pull` into an old clone and do not push from one: that would bring the old history and the keys back. Old-to-new hash map: `.git/filter-repo/commit-map` in this clone; a pre-rewrite backup bundle is kept outside the repo by the maintainer.
+- Rotation is still required: GitHub forks and caches may hold the old objects.
 
 ## Waiting on the team
 - **Firebase web API key** for project `trucare-76365` (and confirm the key is HTTP-referrer restricted). Until then nobody can sign in locally.

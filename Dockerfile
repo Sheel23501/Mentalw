@@ -44,7 +44,6 @@ COPY --from=builder /app/dist ./dist
 
 # Copy backend server and supporting files
 COPY server.js ./
-COPY cv ./cv
 COPY public ./public
 
 # Create tmp directory for multer uploads

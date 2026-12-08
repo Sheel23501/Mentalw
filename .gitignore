@@ -60,3 +60,10 @@ __pycache__/
 # datasets / models
 datasets/
 models/
+# TruCare step 1.1
+cv/
+.venv*/
+tmp_uploads/
+.env*
+!.env.example
+*.zip
