@@ -1,8 +1,6 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { FaComments, FaCalendarAlt, FaEnvelope, FaTimes, FaHistory, FaArrowLeft, FaBrain, FaChartLine, FaVideo, FaUser, FaEdit, FaSave, FaSignOutAlt, FaTh, FaUsers } from 'react-icons/fa';
-import { useEmotionMonitor } from '../../utils/useEmotionMonitor';
-import { toFriendlyLabel } from '../../utils/emotionLabels';
+import { FaComments, FaCalendarAlt, FaEnvelope, FaTimes, FaHistory, FaArrowLeft, FaBrain, FaVideo, FaUser, FaEdit, FaSave, FaSignOutAlt, FaTh, FaUsers } from 'react-icons/fa';
 import {
   getAllPatients,
   getScheduledChatsForDoctor,
@@ -18,7 +16,6 @@ import {
   updateAppointmentStatus
 } from '../../services/firestore';
 import SessionNotes from '../../components/dashboard/SessionNotes.jsx';
-import EmotionPanel from '../../components/dashboard/EmotionPanel.jsx';
 import VideoCallModal from '../../components/dashboard/VideoCallModal.jsx';
 import { analyzeChatSession } from '../../services/gemini.js';
 import { useSocket } from '../../contexts/SocketContext';
@@ -750,16 +747,6 @@ const DoctorDashboard = () => {
   const [viewingPatientHistory, setViewingPatientHistory] = useState(null);
   const [patientHistory, setPatientHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [emotionAnalysisEnabled, setEmotionAnalysisEnabled] = useState(false);
-  const [detectedEmotion, setDetectedEmotion] = useState(null);
-  const [emotionHistory, setEmotionHistory] = useState([]);
-  const [showEmotionPanel, setShowEmotionPanel] = useState(false);
-  const [audioEmotionHistory, setAudioEmotionHistory] = useState([]);  // Phase 3: vocal emotion log
-
-  const handleAudioEmotion = useCallback((result) => {
-    setAudioEmotionHistory(prev => [...prev, result].slice(-30)); // keep last 30 readings
-  }, []);
-
   const { startCall, callStatus, activeCallRoomId, incomingCall, outgoingCall } = useSocket();
 
   const handleStartVideoCall = (patient) => {
@@ -779,24 +766,6 @@ const DoctorDashboard = () => {
       setVideoCallOpen(true);
     }
   }, [callStatus, incomingCall, videoCallOpen, patients]);
-
-  const getEmotionEmoji = (emotion) => {
-    const emojiMap = {
-      happy: '😊', sad: '😢', angry: '😠', fear: '😨',
-      surprised: '😲', neutral: '😐', disgust: '🤢', unknown: '❓',
-    };
-    return emojiMap[emotion?.toLowerCase()] || '🎭';
-  };
-
-  useEmotionMonitor({
-    enabled: emotionAnalysisEnabled,
-    intervalMs: 5000,
-    onResult: (res) => {
-      const emotion = toFriendlyLabel(res?.aggregated?.emotion || res?.faces?.[0]?.emotion || 'unknown');
-      setDetectedEmotion(emotion);
-      setEmotionHistory(prev => [...prev, { emotion, timestamp: new Date(), score: res?.faces?.[0]?.score }].slice(-20));
-    },
-  });
 
   const timerRef = useRef(null);
   const chatBodyRef = useRef(null);
@@ -1195,7 +1164,6 @@ const DoctorDashboard = () => {
           initialRoomCode={pendingRoomCode}
           isDirectCall={isOutgoingCall && !!activeCallRoomId}
           directCallRoomId={activeCallRoomId}
-          onAudioEmotion={handleAudioEmotion}
         />
       )}
 
@@ -1218,47 +1186,11 @@ const DoctorDashboard = () => {
                     {`${String(Math.floor(timeLeft / 60)).padStart(2, '0')}:${String(timeLeft % 60).padStart(2, '0')}`}
                   </span>
                 )}
-                {emotionAnalysisEnabled && detectedEmotion && (
-                  <div style={{ background: 'rgba(255,255,255,0.15)', padding: '4px 10px', borderRadius: '8px' }}>
-                    <span style={{ color: 'white', fontSize: '12px' }}>{getEmotionEmoji(detectedEmotion)} {detectedEmotion}</span>
-                  </div>
-                )}
-                <button onClick={() => setEmotionAnalysisEnabled(!emotionAnalysisEnabled)} style={{ width: '32px', height: '32px', borderRadius: '8px', background: emotionAnalysisEnabled ? 'rgba(251,191,36,0.8)' : 'rgba(255,255,255,0.15)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                  <FaBrain style={{ fontSize: '13px' }} />
-                </button>
-                <button onClick={() => setShowEmotionPanel(!showEmotionPanel)} style={{ width: '32px', height: '32px', borderRadius: '8px', background: showEmotionPanel ? 'rgba(96,165,250,0.8)' : 'rgba(255,255,255,0.15)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                  <FaChartLine style={{ fontSize: '13px' }} />
-                </button>
                 <button onClick={closeChatModals} style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(255,255,255,0.15)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
                   <FaTimes style={{ fontSize: '13px' }} />
                 </button>
               </div>
             </div>
-            {/* Emotion panel */}
-            {showEmotionPanel && (
-              <div style={{ background: '#eff6ff', borderBottom: '1px solid #bfdbfe', padding: '12px 16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <p style={{ fontSize: '11px', fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.7px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <FaChartLine style={{ color: '#3b82f6' }} /> Emotion Analysis
-                  </p>
-                  <span style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '999px', background: emotionAnalysisEnabled ? '#dcfce7' : '#f3f4f6', color: emotionAnalysisEnabled ? '#15803d' : '#6b7280', fontWeight: 600 }}>
-                    {emotionAnalysisEnabled ? '🔴 Live' : 'Paused'}
-                  </span>
-                </div>
-                {emotionHistory.length === 0 ? (
-                  <p style={{ fontSize: '11px', color: '#9ca3af' }}>No emotions detected yet.</p>
-                ) : (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '80px', overflowY: 'auto' }}>
-                    {emotionHistory.map((entry, idx) => (
-                      <span key={idx} style={{ fontSize: '10px', background: 'white', border: '1px solid #e5e7eb', borderRadius: '999px', padding: '3px 8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        {getEmotionEmoji(entry.emotion)} {entry.emotion}
-                        <span style={{ color: '#d1d5db' }}>{entry.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
             {/* Chat body */}
             <div ref={chatBodyRef} style={{ flex: 1, overflowY: 'auto', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px', background: 'linear-gradient(180deg, #f8faf8 0%, #ffffff 100%)' }}>
               {chatLoading ? (
@@ -1311,7 +1243,7 @@ const DoctorDashboard = () => {
                 </button>
               </div>
             </div>
-            <VideoCallModal open={videoCallOpen} onClose={() => { setVideoCallOpen(false); setPendingRoomCode(null); setIsOutgoingCall(false); setVideoCallPatient(null); }} patientName={modalData?.patientName} doctorName={currentUser?.displayName} patientId={modalData?.patientId} doctorId={currentUser?.uid} initialRoomCode={pendingRoomCode} isDirectCall={isOutgoingCall && !!activeCallRoomId} directCallRoomId={activeCallRoomId} onAudioEmotion={handleAudioEmotion} />
+            <VideoCallModal open={videoCallOpen} onClose={() => { setVideoCallOpen(false); setPendingRoomCode(null); setIsOutgoingCall(false); setVideoCallPatient(null); }} patientName={modalData?.patientName} doctorName={currentUser?.displayName} patientId={modalData?.patientId} doctorId={currentUser?.uid} initialRoomCode={pendingRoomCode} isDirectCall={isOutgoingCall && !!activeCallRoomId} directCallRoomId={activeCallRoomId} />
           </div>
         </div>
       )}
@@ -1335,11 +1267,6 @@ const DoctorDashboard = () => {
                     {`${String(Math.floor(timeLeft / 60)).padStart(2, '0')}:${String(timeLeft % 60).padStart(2, '0')}`}
                   </span>
                 )}
-                {emotionAnalysisEnabled && detectedEmotion && (
-                  <div style={{ background: 'rgba(255,255,255,0.15)', padding: '4px 10px', borderRadius: '8px' }}>
-                    <span style={{ color: 'white', fontSize: '12px' }}>{getEmotionEmoji(detectedEmotion)} {detectedEmotion}</span>
-                  </div>
-                )}
                 <button onClick={() => { closeChatModals(); handleViewHistory(chatPatient); }} style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(255,255,255,0.15)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }} title="View Past 48h History">
                   <FaHistory style={{ fontSize: '13px' }} />
                 </button>
@@ -1352,41 +1279,11 @@ const DoctorDashboard = () => {
                 }} style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(96,165,250,0.6)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }} title="Start Video Call">
                   <FaVideo style={{ fontSize: '13px' }} />
                 </button>
-                <button onClick={() => setEmotionAnalysisEnabled(!emotionAnalysisEnabled)} style={{ width: '32px', height: '32px', borderRadius: '8px', background: emotionAnalysisEnabled ? 'rgba(251,191,36,0.8)' : 'rgba(255,255,255,0.15)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                  <FaBrain style={{ fontSize: '13px' }} />
-                </button>
-                <button onClick={() => setShowEmotionPanel(!showEmotionPanel)} style={{ width: '32px', height: '32px', borderRadius: '8px', background: showEmotionPanel ? 'rgba(96,165,250,0.8)' : 'rgba(255,255,255,0.15)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                  <FaChartLine style={{ fontSize: '13px' }} />
-                </button>
                 <button onClick={closeChatModals} style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(255,255,255,0.15)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
                   <FaTimes style={{ fontSize: '13px' }} />
                 </button>
               </div>
             </div>
-            {/* Emotion panel */}
-            {showEmotionPanel && (
-              <div style={{ background: '#eff6ff', borderBottom: '1px solid #bfdbfe', padding: '12px 16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <p style={{ fontSize: '11px', fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.7px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <FaChartLine style={{ color: '#3b82f6' }} /> Emotion Analysis
-                  </p>
-                  <span style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '999px', background: emotionAnalysisEnabled ? '#dcfce7' : '#f3f4f6', color: emotionAnalysisEnabled ? '#15803d' : '#6b7280', fontWeight: 600 }}>
-                    {emotionAnalysisEnabled ? '🔴 Live' : 'Paused'}
-                  </span>
-                </div>
-                {emotionHistory.length === 0 ? (
-                  <p style={{ fontSize: '11px', color: '#9ca3af' }}>No emotions detected yet.</p>
-                ) : (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '80px', overflowY: 'auto' }}>
-                    {emotionHistory.map((entry, idx) => (
-                      <span key={idx} style={{ fontSize: '10px', background: 'white', border: '1px solid #e5e7eb', borderRadius: '999px', padding: '3px 8px' }}>
-                        {getEmotionEmoji(entry.emotion)} {entry.emotion}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
             {/* Chat body */}
             <div ref={chatBodyRefDirect} style={{ flex: 1, overflowY: 'auto', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px', background: 'linear-gradient(180deg, #f8faf8 0%, #ffffff 100%)' }}>
               {chatLoadingDirect ? (
@@ -1444,7 +1341,7 @@ const DoctorDashboard = () => {
                 </button>
               </div>
             </div>
-            <VideoCallModal open={videoCallOpen} onClose={() => { setVideoCallOpen(false); setPendingRoomCode(null); setIsOutgoingCall(false); }} patientName={chatPatient?.displayName || chatPatient?.name || 'Patient'} doctorName={currentUser?.displayName || 'Doctor'} patientId={chatPatient?.id} doctorId={currentUser?.uid} initialRoomCode={pendingRoomCode} isDirectCall={isOutgoingCall && !!activeCallRoomId} directCallRoomId={activeCallRoomId} onAudioEmotion={handleAudioEmotion} />
+            <VideoCallModal open={videoCallOpen} onClose={() => { setVideoCallOpen(false); setPendingRoomCode(null); setIsOutgoingCall(false); }} patientName={chatPatient?.displayName || chatPatient?.name || 'Patient'} doctorName={currentUser?.displayName || 'Doctor'} patientId={chatPatient?.id} doctorId={currentUser?.uid} initialRoomCode={pendingRoomCode} isDirectCall={isOutgoingCall && !!activeCallRoomId} directCallRoomId={activeCallRoomId} />
           </div>
         </div>
       )}

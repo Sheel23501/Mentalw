@@ -46,9 +46,6 @@ COPY --from=builder /app/dist ./dist
 COPY server.js ./
 COPY public ./public
 
-# Create tmp directory for multer uploads
-RUN mkdir -p tmp_uploads
-
 # Environment variables (override at runtime with -e or .env)
 ENV NODE_ENV=production
 ENV PORT=4000

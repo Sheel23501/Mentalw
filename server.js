@@ -5,10 +5,8 @@
 import express from 'express';
 import cors from 'cors';
 import twilio from 'twilio';
-import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import multer from 'multer';
 import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
@@ -57,11 +55,6 @@ app.use(cors({
 
 app.use(express.json());
 
-// Multer setup for image uploads (stored in tmp)
-const upload = multer({ dest: path.join(process.cwd(), 'tmp_uploads') });
-// Multer for batch uploads (arrays)
-const uploadMany = multer({ dest: path.join(process.cwd(), 'tmp_uploads') });
-
 // Twilio credentials - keep these server-side only!
 const TWILIO_ACCOUNT_SID = process.env.TWILIO_ACCOUNT_SID || '';
 const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN || '';
@@ -72,10 +65,7 @@ const twilio_client = twilio(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN);
 // Hugging Face config
 const HUGGINGFACE_API_KEY = process.env.HUGGINGFACE_API_KEY || '';
 const HF_TOKEN = process.env.HF_TOKEN || HUGGINGFACE_API_KEY;
-const EMOTION_PROVIDER = process.env.EMOTION_PROVIDER || (HUGGINGFACE_API_KEY ? 'hf' : 'local');
 const HF_TEXT_MODEL = process.env.HF_TEXT_MODEL || 'SamLowe/roberta-base-go_emotions';
-const HF_IMAGE_MODEL = process.env.HF_IMAGE_MODEL || 'trpakov/vit-face-expression';
-const HF_AUDIO_MODEL = process.env.HF_AUDIO_MODEL || 'ehcalabres/wav2vec2-lg-xlsr-en-speech-emotion-recognition';
 
 // Track active call rooms in memory (for demo; use database in production)
 const activeRooms = new Map();
@@ -186,220 +176,6 @@ app.post('/api/twilio/token', async (req, res) => {
   } catch (error) {
     console.error('Error generating token:', error);
     res.status(500).json({ message: 'Failed to generate token', error: error.message });
-  }
-});
-
-/**
- * POST /api/cv/emotion
- * Accepts an image file and returns detected emotions using the Python CV model.
- * Content-Type: multipart/form-data with field name 'image'
- */
-app.post('/api/cv/emotion', upload.single('image'), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ success: false, message: 'No image uploaded' });
-    }
-
-    const imagePath = req.file.path;
-    const mimetype = req.file.mimetype || 'image/jpeg';
-
-    // Provider: Hugging Face (default when API key present)
-    if (EMOTION_PROVIDER !== 'local') {
-      if (!HF_TOKEN) {
-        fs.unlink(imagePath, () => {});
-        return res.status(500).json({ success: false, error: 'Missing HF_TOKEN or HUGGINGFACE_API_KEY' });
-      }
-      try {
-        const buffer = fs.readFileSync(imagePath);
-        // Use configurable HF image model (default: trpakov/vit-face-expression)
-        const resp = await fetch(`https://router.huggingface.co/hf-inference/models/${encodeURIComponent(HF_IMAGE_MODEL)}` , {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${HF_TOKEN}`,
-            'Content-Type': mimetype,
-            'Accept': 'application/json'
-          },
-          body: buffer,
-        });
-
-        const ct = resp.headers.get('content-type') || '';
-        let data;
-        try {
-          if (ct.includes('application/json')) {
-            data = await resp.json();
-          } else {
-            const text = await resp.text();
-            // Attempt to parse if it looks like JSON; else wrap as error
-            try {
-              data = JSON.parse(text);
-            } catch {
-              data = { error: 'Non-JSON response from Hugging Face', raw: text };
-            }
-          }
-        } catch (parseErr) {
-          data = { error: 'Failed to parse Hugging Face response', raw: await resp.text() };
-        }
-
-        fs.unlink(imagePath, () => {});
-
-        if (!resp.ok) {
-          return res.status(resp.status).json({ success: false, error: data?.error || 'Hugging Face inference failed', raw: data?.raw });
-        }
-
-        // HF image-classification returns array of {label, score}
-        const top = Array.isArray(data) && data.length ? data[0] : null;
-        const label = top?.label || 'Unknown';
-        return res.json({ success: true, faces: [{ bbox: null, emotion: label, score: top?.score }] });
-      } catch (e) {
-        fs.unlink(imagePath, () => {});
-        return res.status(500).json({ success: false, error: e.message });
-      }
-    }
-
-    // Provider: Local Python fallback
-    const pythonScript = path.join(process.cwd(), 'cv', 'o.py');
-    const pythonExec = process.env.CV_PYTHON || path.join(process.cwd(), 'cv', '.venv_py311', 'bin', 'python');
-
-    const py = spawn(pythonExec, [pythonScript, '--image', imagePath], { env: process.env });
-
-    let stdout = '';
-    let stderr = '';
-    let responded = false;
-    py.on('error', (err) => {
-      fs.unlink(imagePath, () => {});
-      if (!responded) {
-        responded = true;
-        return res.status(500).json({ success: false, error: `Python process error: ${err.message}. Set CV_PYTHON env var or install Python venv.` });
-      }
-    });
-    py.stdout.on('data', (d) => { stdout += d.toString(); });
-    py.stderr.on('data', (d) => { stderr += d.toString(); });
-    py.on('close', (code) => {
-      fs.unlink(imagePath, () => {});
-      if (responded) return;
-      responded = true;
-      if (code !== 0) {
-        return res.status(500).json({ success: false, error: stderr || 'Python process failed' });
-      }
-      try {
-        const parsed = JSON.parse(stdout);
-        return res.json(parsed);
-      } catch (e) {
-        return res.status(500).json({ success: false, error: 'Invalid JSON from CV model', raw: stdout });
-      }
-    });
-  } catch (error) {
-    console.error('Error in /api/cv/emotion:', error);
-    res.status(500).json({ success: false, message: 'Emotion analysis failed', error: error.message });
-  }
-});
-
-/**
- * POST /api/cv/emotion/batch
- * Accepts 2-3 images and returns aggregated emotion with per-image results.
- * Content-Type: multipart/form-data with field name 'images'
- */
-app.post('/api/cv/emotion/batch', uploadMany.array('images', 5), async (req, res) => {
-  try {
-    const files = req.files || [];
-    if (!files.length) {
-      return res.status(400).json({ success: false, message: 'No images uploaded' });
-    }
-
-    const analyzeOneHF = async (file) => {
-      const mimetype = file.mimetype || 'image/jpeg';
-      const buffer = fs.readFileSync(file.path);
-      const resp = await fetch(`https://router.huggingface.co/hf-inference/models/${encodeURIComponent(HF_IMAGE_MODEL)}` , {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${HF_TOKEN}`,
-          'Content-Type': mimetype,
-          'Accept': 'application/json'
-        },
-        body: buffer,
-      });
-      const ct = resp.headers.get('content-type') || '';
-      let data;
-      if (ct.includes('application/json')) {
-        data = await resp.json();
-      } else {
-        const text = await resp.text();
-        try { data = JSON.parse(text); } catch { data = { error: 'Non-JSON', raw: text }; }
-      }
-      return { ok: resp.ok, status: resp.status, data };
-    };
-
-    const results = [];
-    if (EMOTION_PROVIDER !== 'local') {
-      if (!HF_TOKEN) {
-        files.forEach(f => fs.unlink(f.path, () => {}));
-        return res.status(500).json({ success: false, error: 'Missing HF_TOKEN' });
-      }
-      for (const f of files) {
-        try {
-          const r = await analyzeOneHF(f);
-          fs.unlink(f.path, () => {});
-          if (!r.ok) {
-            results.push({ error: r.data?.error || 'HF failed', status: r.status });
-          } else {
-            const arr = Array.isArray(r.data) ? r.data : [];
-            const top = arr.length ? arr[0] : null;
-            results.push({ emotion: top?.label || 'Unknown', score: top?.score || 0 });
-          }
-        } catch (e) {
-          fs.unlink(f.path, () => {});
-          results.push({ error: e.message });
-        }
-      }
-    } else {
-      // Local Python fallback for batch: sequentially process
-      for (const f of files) {
-        const pythonScript = path.join(process.cwd(), 'cv', 'o.py');
-        const pythonExec = process.env.CV_PYTHON || path.join(process.cwd(), 'cv', '.venv_py311', 'bin', 'python');
-        const py = spawn(pythonExec, [pythonScript, '--image', f.path], { env: process.env });
-        let stdout = ''; let stderr = '';
-        await new Promise((resolve) => {
-          py.on('error', (err) => { stderr = err.message; resolve(); });
-          py.stdout.on('data', d => { stdout += d.toString(); });
-          py.stderr.on('data', d => { stderr += d.toString(); });
-          py.on('close', () => resolve());
-        });
-        fs.unlink(f.path, () => {});
-        if (stderr) {
-          results.push({ error: stderr });
-        } else {
-          try {
-            const parsed = JSON.parse(stdout);
-            const first = parsed?.faces?.[0];
-            results.push({ emotion: first?.emotion || 'Unknown', score: first?.score || 0 });
-          } catch (e) {
-            results.push({ error: 'Invalid JSON', raw: stdout });
-          }
-        }
-      }
-    }
-
-    // Aggregate: pick the emotion with highest average score
-    const scoresByLabel = {};
-    results.forEach(r => {
-      if (r.emotion && typeof r.score === 'number') {
-        const key = r.emotion;
-        scoresByLabel[key] = scoresByLabel[key] || { sum: 0, count: 0 };
-        scoresByLabel[key].sum += r.score;
-        scoresByLabel[key].count += 1;
-      }
-    });
-    let aggregated = null;
-    Object.entries(scoresByLabel).forEach(([label, { sum, count }]) => {
-      const avg = sum / count;
-      if (!aggregated || avg > aggregated.score) aggregated = { emotion: label, score: avg };
-    });
-
-    return res.json({ success: true, aggregated, results });
-  } catch (error) {
-    (req.files || []).forEach(f => fs.unlink(f.path, () => {}));
-    console.error('Error in /api/cv/emotion/batch:', error);
-    res.status(500).json({ success: false, message: 'Batch emotion analysis failed', error: error.message });
   }
 });
 
@@ -805,65 +581,10 @@ httpServer.listen(PORT, () => {
   console.log('  POST /api/twilio/token - Generate video call token');
   console.log('  POST /api/twilio/rooms - List active rooms');
   console.log('  GET /api/twilio/rooms/:roomSid/participants - List room participants');
-  console.log('  POST /api/cv/emotion - Analyze emotions from an image');
-  console.log('  POST /api/cv/emotion/batch - Analyze emotions from 2-3 images and aggregate');
-  console.log('  POST /api/audio/emotion - Analyze emotions from audio (Hugging Face SER)');
   console.log('  POST /api/emotion/text - Analyze emotions from text (Hugging Face)');
   console.log('  POST /api/hf/chat - Hugging Face Router (OpenAI-compatible) chat completions');
   if (HF_TOKEN) {
-    console.log(`HF image model: ${HF_IMAGE_MODEL}`);
-    console.log(`HF audio model: ${HF_AUDIO_MODEL}`);
     console.log(`HF text model: ${HF_TEXT_MODEL}`);
-  }
-});
-
-/**
- * POST /api/audio/emotion
- * Body: multipart/form-data with a single 'audio' field (webm/wav/mp3 blob)
- * Routes the audio to a Hugging Face Speech Emotion Recognition (SER) model.
- * Returns the top detected vocal emotion and confidence scores.
- */
-app.post('/api/audio/emotion', upload.single('audio'), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ success: false, error: 'No audio file uploaded' });
-    }
-    if (!HF_TOKEN) {
-      fs.unlink(req.file.path, () => {});
-      return res.status(500).json({ success: false, error: 'Missing HF_TOKEN or HUGGINGFACE_API_KEY' });
-    }
-
-    const audioBuffer = fs.readFileSync(req.file.path);
-    fs.unlink(req.file.path, () => {}); // clean up temp file
-
-    const modelName = req.body.model || HF_AUDIO_MODEL;
-
-    const resp = await fetch(`https://router.huggingface.co/hf-inference/models/${encodeURIComponent(modelName)}`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${HF_TOKEN}`,
-        'Content-Type': 'audio/webm',
-      },
-      body: audioBuffer,
-    });
-
-    const data = await resp.json();
-    if (!resp.ok) {
-      console.error('HF audio emotion error:', data);
-      return res.status(resp.status).json({ success: false, error: data?.error || 'HF audio inference failed' });
-    }
-
-    // HF audio-classification returns [{label, score}, ...]
-    const arr = Array.isArray(data) ? data : [];
-    const candidates = Array.isArray(arr[0]) ? arr[0] : arr;
-    const top = candidates && candidates.length ? candidates.reduce((a, b) => (a.score >= b.score ? a : b)) : null;
-
-    console.log(`🎙️ Audio emotion: ${top?.label} (${(top?.score * 100).toFixed(1)}%)`);
-    return res.json({ success: true, model: modelName, candidates, top });
-  } catch (error) {
-    if (req.file) fs.unlink(req.file.path, () => {});
-    console.error('Error in /api/audio/emotion:', error);
-    res.status(500).json({ success: false, error: error.message });
   }
 });
 

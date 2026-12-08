@@ -1,30 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { FaComments, FaCalendarAlt, FaStar, FaVideo, FaBrain, FaClock, FaCheckCircle, FaTimesCircle, FaTh, FaUserMd, FaClipboardList, FaUser, FaSignOutAlt, FaEdit, FaSave, FaRobot } from 'react-icons/fa';
+import { FaComments, FaCalendarAlt, FaStar, FaVideo, FaClock, FaCheckCircle, FaTimesCircle, FaTh, FaUserMd, FaClipboardList, FaUser, FaSignOutAlt, FaEdit, FaSave, FaRobot } from 'react-icons/fa';
 import { BsInfoCircle } from 'react-icons/bs';
 import { getAllDoctors, scheduleChat, createOrGetChat, sendMessageToChat, listenForChatMessages, listenForChatDocChanges, resetUnreadCount, getChatDocument, getScheduledAppointmentsForPatient, getUserProfile, updateUserProfile } from '../services/firestore';
 import MoodTracker from '../components/dashboard/MoodTracker.jsx';
 import VideoCallModal from '../components/dashboard/VideoCallModal.jsx';
 import AITherapistChat from '../components/dashboard/AITherapistChat.jsx';
 import MentalHealthTest from './Dashboard/MentalHealthTest.jsx';
-import { useEmotionMonitor } from '../utils/useEmotionMonitor';
-import { toFriendlyLabel } from '../utils/emotionLabels';
 import { useSocket } from '../contexts/SocketContext';
-
-// Helper to get emoji for emotion
-const getEmotionEmoji = (emotion) => {
-  const emojiMap = {
-    happy: '😊',
-    sad: '😢',
-    angry: '😠',
-    fear: '😨',
-    surprised: '😲',
-    neutral: '😐',
-    disgust: '🤢',
-    unknown: '❓',
-  };
-  return emojiMap[emotion?.toLowerCase()] || '🎭';
-};
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, onLogout }) => {
@@ -744,9 +727,6 @@ const Dashboard = () => {
   const [unreadCounts, setUnreadCounts] = useState({});
   const [videoCallOpen, setVideoCallOpen] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
-  const [emotionAnalysisEnabled, setEmotionAnalysisEnabled] = useState(false);
-  const [detectedEmotion, setDetectedEmotion] = useState(null);
-  const [emotionAnalyzing, setEmotionAnalyzing] = useState(false);
   const [pendingVideoRoomCode, setPendingVideoRoomCode] = useState(null);
   const [isOutgoingCall, setIsOutgoingCall] = useState(false);
   const [myAppointments, setMyAppointments] = useState([]);
@@ -763,27 +743,6 @@ const Dashboard = () => {
       setVideoCallOpen(true);
     }
   }, [callStatus, incomingCall, videoCallOpen]);
-
-  // Emotion monitoring hook - captures webcam frames and sends to Hugging Face API
-  useEmotionMonitor({
-    enabled: emotionAnalysisEnabled,
-    intervalMs: 5000,
-    onResult: (res) => {
-      const emotion = toFriendlyLabel(res?.aggregated?.emotion || res?.faces?.[0]?.emotion || 'unknown');
-      setDetectedEmotion(emotion);
-      setEmotionAnalyzing(false);
-    },
-  });
-
-  useEffect(() => {
-    if (emotionAnalysisEnabled) {
-      setEmotionAnalyzing(true);
-      setDetectedEmotion(null);
-    } else {
-      setDetectedEmotion(null);
-      setEmotionAnalyzing(false);
-    }
-  }, [emotionAnalysisEnabled]);
 
   const chatBodyRef = useRef(null);
 
@@ -1089,21 +1048,6 @@ const Dashboard = () => {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {emotionAnalysisEnabled && (
-                    <div className="flex items-center gap-2 bg-white/20 px-3 py-1 rounded-full">
-                      <span className="text-xs text-white/80">Emotion:</span>
-                      <span className="text-sm font-semibold text-white">
-                        {emotionAnalyzing ? '🔄 Analyzing...' : detectedEmotion ? `${getEmotionEmoji(detectedEmotion)} ${detectedEmotion}` : '—'}
-                      </span>
-                    </div>
-                  )}
-                  <button
-                    onClick={() => setEmotionAnalysisEnabled(!emotionAnalysisEnabled)}
-                    className={`${emotionAnalysisEnabled ? 'bg-green-400 text-white' : 'bg-primary-100 text-primary-700'} hover:bg-primary-200 p-2 rounded-full transition shadow flex items-center justify-center`}
-                    title={emotionAnalysisEnabled ? 'Disable Emotion Analysis' : 'Enable Emotion Analysis'}
-                  >
-                    <FaBrain className="w-5 h-5" />
-                  </button>
                   <button
                     onClick={() => {
                       if (selectedDoctor) {

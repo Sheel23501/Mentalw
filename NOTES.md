@@ -16,7 +16,7 @@ What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB sin
 - ~~Repo weight~~: fixed in step 1.1 (see "History rewrite" below). Working tree ≈5 MB, `.git` ≈2 MB.
 - **Video calls use STUN only** (no TURN); calls between different networks will usually fail to connect.
 - **UI/prompt mismatch**: UI says "AI Therapist", Gemini prompt says it is not a therapist; no "not an emergency service" notice anywhere; helplines are US numbers (988, 741741).
-- **Facial emotion monitor** opens the camera into a hidden `<video>` when toggled; runs on patient dashboard, AI chat and doctor dashboard.
+- ~~Facial emotion monitor~~ and ~~vocal emotion during calls~~: removed in step 1.2 together with `voice_api/`, `requirements.txt` and the `multer` dependency. Only `/api/emotion/text` remains (Phase 2 builds on it).
 - **Dockerfile** copies `cv/` into the image and bakes `VITE_GEMINI_API_KEY` into the client bundle.
 - Ruled out: the server does **not** crash without Twilio env vars (verified).
 
@@ -28,7 +28,7 @@ What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB sin
 - All `/api/*` routes and Socket.IO `user:register` are unauthenticated.
 
 ### Lint baseline
-`npm run lint`: 1013 problems repo-wide, of which 283 are in `src/` + `server.js` (141 `react/prop-types`, 99 `no-unused-vars`, 21 `no-undef`). The `no-undef` ones are `process` in `server.js`: the ESLint config applies browser globals to Node files. The rest come from JS inside `cv/.venv_py311`. Not blocking; `cv/` goes away in 1.1.
+`npm run lint`: 1013 problems repo-wide at baseline, of which 283 were in `src/` + `server.js` (249 after step 1.2) (141 `react/prop-types`, 99 `no-unused-vars`, 21 `no-undef`). The `no-undef` ones are `process` in `server.js`: the ESLint config applies browser globals to Node files. The rest come from JS inside `cv/.venv_py311`. Not blocking; `cv/` goes away in 1.1.
 
 ### npm audit baseline
 36 vulnerabilities (4 critical, 21 high). Direct deps flagged: `vite`, `react-router-dom`, `postcss`, plus `multer` 1.x (deprecated). Address with the dependency work in Phase 1, not now.
@@ -45,4 +45,4 @@ History was rewritten with `git filter-repo` and force-pushed to all branches on
 - **Rotate credentials** found in git history: Gemini API key, Hugging Face token, Twilio Account SID / Auth Token / API key, Google OAuth client secret.
 - **Is the GitHub repo (`Sheel23501/Mentalw`) public?** Decides whether step 1.1 must include a git history rewrite.
 - **NGO prototype `trucare-ngo-frontend.zip`**: not found on this machine; blocks all of Phases 6–9.
-- **Decisions** (see AUDIT_REPORT.md §8): keep or drop vocal emotion / `voice_api` (1.2); add email+password auth for 3.1; add PHQ-9/GAD-7 or keep the custom test (4.5); keep Twilio Video routes at all.
+- **Decisions** (see AUDIT_REPORT.md §8): add email+password auth for 3.1; add PHQ-9/GAD-7 or keep the custom test (4.5); keep Twilio Video routes at all.

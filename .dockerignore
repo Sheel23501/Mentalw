@@ -10,7 +10,6 @@ yarn-error.log*
 # Build directories
 dist
 build
-tmp_uploads
 
 # OS files
 .DS_Store
@@ -27,8 +26,3 @@ __pycache__
 .env.development.local
 .env.test.local
 .env.production.local
-
-# ML Models
-cv/*.h5
-cv/*.pth
-cv/*.pt

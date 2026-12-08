@@ -1,10 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { FiSend, FiX, FiMessageCircle, FiMic, FiMicOff, FiVolume2, FiVolumeX } from 'react-icons/fi';
 import { BsRobot } from 'react-icons/bs';
-import { FaBrain, FaHeart } from 'react-icons/fa';
+import { FaHeart } from 'react-icons/fa';
 import { getGeminiResponse, resetConversationTracking } from '../../services/gemini';
-import { useEmotionMonitor } from '../../utils/useEmotionMonitor';
-import { toFriendlyLabel } from '../../utils/emotionLabels';
 import { useVoiceAssistant } from '../../utils/useVoiceAssistant';
 
 // Helper to get emoji for emotion
@@ -34,8 +32,6 @@ const AITherapistChat = ({ autoOpen = false }) => {
   const [error, setError] = useState(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
-  const [emotionAnalysisEnabled, setEmotionAnalysisEnabled] = useState(false);
-  const [detectedEmotion, setDetectedEmotion] = useState(null);
   
   // New: Track AI-detected emotion from text
   const [textEmotion, setTextEmotion] = useState(null);
@@ -59,16 +55,6 @@ const AITherapistChat = ({ autoOpen = false }) => {
     setVoiceEnabled,
     clearTranscript,
   } = useVoiceAssistant();
-
-  // Emotion monitoring hook
-  useEmotionMonitor({
-    enabled: emotionAnalysisEnabled && isOpen,
-    intervalMs: 5000,
-    onResult: (res) => {
-      const emotion = toFriendlyLabel(res?.aggregated?.emotion || res?.faces?.[0]?.emotion || 'unknown');
-      setDetectedEmotion(emotion);
-    },
-  });
 
   // Auto-scroll to bottom when new messages arrive
   const scrollToBottom = () => {
@@ -278,12 +264,6 @@ const AITherapistChat = ({ autoOpen = false }) => {
               <span>Stress: {stressScore}/10</span>
             </div>
           )}
-          {/* Camera-based Emotion Display */}
-          {emotionAnalysisEnabled && detectedEmotion && (
-            <div className="flex items-center gap-1 bg-white/20 px-2 py-1 rounded-lg">
-              <span className="text-sm">{getEmotionEmoji(detectedEmotion)} {detectedEmotion}</span>
-            </div>
-          )}
           {/* Voice Toggle */}
           {canSpeak && (
             <button
@@ -297,14 +277,6 @@ const AITherapistChat = ({ autoOpen = false }) => {
               {voiceEnabled ? <FiVolume2 className="w-4 h-4" /> : <FiVolumeX className="w-4 h-4" />}
             </button>
           )}
-          {/* Emotion Analysis Toggle */}
-          <button
-            onClick={() => setEmotionAnalysisEnabled(!emotionAnalysisEnabled)}
-            className={`${emotionAnalysisEnabled ? 'bg-yellow-400 text-gray-800' : 'bg-white/20 text-white'} hover:bg-white/30 p-2 rounded-full transition`}
-            title={emotionAnalysisEnabled ? 'Disable Emotion Analysis' : 'Enable Emotion Analysis'}
-          >
-            <FaBrain className="w-4 h-4" />
-          </button>
           <button
             onClick={() => {
               setIsOpen(false);

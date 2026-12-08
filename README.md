@@ -13,7 +13,6 @@ Lightweight React + Vite frontend with AI/chat, emotion detection, and realtime 
 Requirements
 
 - Node.js 18+ and npm
-- Python 3.8+ (only if you use `voice_api/` or `cv/` scripts)
 
 Install
 
@@ -54,7 +53,6 @@ Common env names (examples)
 	- `config/` — `firebase.js`
 	- `services/` — wrappers for Twilio, Firestore, WebRTC, etc.
 - `cv/` — computer-vision model and scripts
-- `voice_api/` — Python voice assistant / API examples
 - `public/` — static public assets
 - `server.js` — small Node helper server used during development
 

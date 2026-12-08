@@ -7,7 +7,7 @@ Existing app being upgraded phase by phase. Do not rebuild working features. Fol
 - Backend: `server.js` — Express 5 + Socket.IO 4 on port 4000. Serves `dist/` in production. WebRTC signalling, emotion/AI proxies, Twilio token routes.
 - Firebase 11: Auth (Google, phone OTP), Firestore, Storage. Project `trucare-76365`. Config in `src/config/firebase.js`.
 - AI: Gemini 2.5 Flash via `src/services/gemini.js` (being moved server-side in step 1.4).
-- Python: `cv/` (facial emotion, scheduled for removal in 1.2), `voice_api/` (optional FastAPI TTS/STT).
+- Emotion detection: text only, via `/api/emotion/text` (Hugging Face proxy; becomes the Phase 2 service). Facial and vocal detection were removed in step 1.2.
 
 ## Run
 ```bash
