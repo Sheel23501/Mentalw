@@ -15,6 +15,8 @@ export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
   const [userRole, setUserRole] = useState(null);
   const [roleStatus, setRoleStatus] = useState(null); // doctors: 'pending' | 'approved' (step 3.8)
+  const [orgId, setOrgId] = useState(null); // step 5.1: the user's organisation, from the orgId claim
+  const [org, setOrg] = useState(null); // { id, name, type } from orgs/{orgId}, readable by members
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -22,7 +24,7 @@ export const AuthProvider = ({ children }) => {
       if (user) {
         // Role comes from the ID-token claims set by the server (step 1.6),
         // never from the Firestore profile, which the user could edit.
-        const { role, status } = await resolveUserRole(user);
+        const { role, status, orgId: claimOrg } = await resolveUserRole(user);
         const userDoc = await getDoc(doc(db, 'userProfiles', user.uid));
         if (userDoc.exists()) {
           // Update user profile with latest Google data (does not touch role)
@@ -30,6 +32,7 @@ export const AuthProvider = ({ children }) => {
         }
         setUserRole(role);
         setRoleStatus(status);
+        setOrgId(claimOrg || null);
         setCurrentUser({
           ...user,
           ...userDoc.data(),
@@ -39,11 +42,22 @@ export const AuthProvider = ({ children }) => {
         setCurrentUser(null);
         setUserRole(null);
         setRoleStatus(null);
+        setOrgId(null);
       }
       setLoading(false);
     });
     return unsubscribe;
   }, []);
+
+  // Step 5.1: the organisation's name for the sidebar (members may read their own org)
+  useEffect(() => {
+    if (!orgId) { setOrg(null); return undefined; }
+    let cancelled = false;
+    getDoc(doc(db, 'orgs', orgId))
+      .then((snap) => { if (!cancelled) setOrg(snap.exists() ? { id: snap.id, name: snap.get('name'), type: snap.get('type') } : { id: orgId, name: orgId }); })
+      .catch((err) => { console.error('Could not load organisation:', err.code || err.message); if (!cancelled) setOrg({ id: orgId, name: orgId }); });
+    return () => { cancelled = true; };
+  }, [orgId]);
 
   // Step 3.8: after an admin approves a counsellor, fetch fresh claims without signing out
   const refreshRoleStatus = async () => {
@@ -62,6 +76,8 @@ export const AuthProvider = ({ children }) => {
     currentUser,
     userRole,
     roleStatus,
+    orgId,
+    org,
     refreshRoleStatus,
     logout,
   };

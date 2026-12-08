@@ -14,6 +14,7 @@
     "backfill-claims": "node scripts/backfill-claims.js",
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-trucare \"node --test tests/rules.test.js tests/storage.rules.test.js\"",
     "approve-counsellor": "node scripts/approve-counsellor.js",
+    "make-org": "node scripts/make-org.js",
     "test:unit": "node --test tests/*.unit.test.js"
   },
   "dependencies": {

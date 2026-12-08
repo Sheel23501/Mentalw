@@ -26,6 +26,8 @@ const userFromDecoded = (decoded) => ({
   signInProvider: decoded.firebase?.sign_in_provider || null,
   // Step 3.8: counsellors are pending until an admin approves them
   status: decoded.status || null,
+  // Step 5.1: the user's organisation (null for independent users)
+  orgId: decoded.orgId || null,
 });
 
 const authFailure = (err) => {

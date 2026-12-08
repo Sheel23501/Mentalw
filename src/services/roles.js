@@ -19,15 +19,16 @@ export class RoleRequestError extends Error {
  * Refreshes the ID token when the claims changed, so getIdTokenResult() sees them.
  * @param {import('firebase/auth').User} user
  * @param {'patient'|'doctor'|null} role
- * @returns {Promise<{role: string|null, status: string|null}>}
+ * @param {string|null} inviteCode organisation invite code (step 5.1), optional
+ * @returns {Promise<{role: string|null, status: string|null, orgId: string|null, changed: boolean}>}
  */
-export const requestRole = async (user, role = null) => {
+export const requestRole = async (user, role = null, inviteCode = null) => {
   let res;
   try {
     res = await fetch(apiUrl('/api/auth/register'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeaders(user)) },
-      body: JSON.stringify(role ? { role } : {}),
+      body: JSON.stringify({ ...(role ? { role } : {}), ...(inviteCode ? { inviteCode } : {}) }),
     });
   } catch {
     throw new RoleRequestError('Could not reach the TruCare server. Please try again.', { code: 'NETWORK' });
@@ -37,7 +38,7 @@ export const requestRole = async (user, role = null) => {
     throw new RoleRequestError(data.error || `Sign-up failed (${res.status})`, { status: res.status, code: data.code, role: data.role || null });
   }
   if (data.changed) await user.getIdToken(true);
-  return { role: data.role || null, status: data.status || null, changed: Boolean(data.changed) };
+  return { role: data.role || null, status: data.status || null, orgId: data.orgId || null, changed: Boolean(data.changed) };
 };
 
 /**
@@ -47,15 +48,15 @@ export const requestRole = async (user, role = null) => {
  */
 export const resolveUserRole = async (user) => {
   const { claims } = await user.getIdTokenResult();
-  if (claims.role) return { role: claims.role, status: claims.status || null };
+  if (claims.role) return { role: claims.role, status: claims.status || null, orgId: claims.orgId || null };
   try {
     const result = await requestRole(user, null);
     // The claim already existed on the server (e.g. set by the backfill) but this cached
     // token predates it: refresh so Firestore rules see the role (step 1.7)
     if (result.role && !result.changed) await user.getIdToken(true);
-    return { role: result.role, status: result.status };
+    return { role: result.role, status: result.status, orgId: result.orgId };
   } catch (err) {
     console.error('Could not resolve role:', err.code || err.message);
-    return { role: null, status: null };
+    return { role: null, status: null, orgId: null };
   }
 };

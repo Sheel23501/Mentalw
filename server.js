@@ -130,16 +130,17 @@ const activeRooms = new Map();
 
 /**
  * POST /api/auth/register  (step 1.6)
- * Body: { role?: 'patient' | 'doctor' }
+ * Body: { role?: 'patient' | 'doctor', inviteCode?: string }   (inviteCode: step 5.1)
  * Sets the caller's role as an Auth custom claim (server-side only). Never changes an
  * existing role: a different request gets 409. With no role in the body it only
  * migrates a pre-1.6 profile role, or returns { role: null }.
- * Response: { success, role, status, changed } — when changed, the client must refresh its ID token.
+ * Response: { success, role, status, orgId, changed } — when changed, the client must refresh its ID token.
  */
 app.post('/api/auth/register', async (req, res) => {
   const requested = req.body?.role ?? null;
+  const inviteCode = typeof req.body?.inviteCode === 'string' && req.body.inviteCode.trim() ? req.body.inviteCode.trim().slice(0, 32) : null;
   try {
-    const result = await registerRole(req.user.uid, requested);
+    const result = await registerRole(req.user.uid, requested, inviteCode);
     return res.json({ success: true, ...result });
   } catch (err) {
     if (err instanceof RoleError) {

@@ -21,7 +21,7 @@ service cloud.firestore {
 
     // Fields only the server (Admin SDK) or an admin may set on a profile
     // rating* = counsellor average from reviews, written only by the server (step 3.7)
-    function protectedProfileFields() { return ['role', 'approvalStatus', 'roleUpdatedAt', 'rating', 'ratingCount', 'ratingSum', 'ratingUpdatedAt']; }
+    function protectedProfileFields() { return ['role', 'approvalStatus', 'roleUpdatedAt', 'rating', 'ratingCount', 'ratingSum', 'ratingUpdatedAt', 'orgId', 'orgJoinedAt']; }
     function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
     // Step 3.2: structured counsellor profile fields have the right types. Only the keys being
     // written are checked, so old data in other fields never blocks an update.
@@ -201,6 +201,18 @@ service cloud.firestore {
         && changedKeys().hasOnly(['status', 'contactedAt', 'contactedBy', 'updatedAt'])
         && request.resource.data.status in ['open', 'contacted', 'resolved'];
       allow create, delete: if false;
+    }
+
+    // ---------- organisations (step 5.1) ----------
+    // Server-written (server/orgs.js, scripts/make-org.js). Members (orgId claim) and admins read
+    // the org; invite codes are never readable by clients (they are redeemed through the server).
+    function orgOf() { return signedIn() ? request.auth.token.get('orgId', '') : ''; }
+    match /orgs/{orgId} {
+      allow read: if isAdmin() || (signedIn() && orgOf() == orgId);
+      allow write: if false;
+      match /inviteCodes/{code} {
+        allow read, write: if false;
+      }
     }
 
     // ---------- in-app notifications (step 3.6) ----------

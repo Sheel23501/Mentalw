@@ -28,7 +28,8 @@ import NotificationBell from '../components/dashboard/NotificationBell.jsx';
 import { istInstant, toMinutes } from '../utils/availability';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
-const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, onLogout }) => {
+// eslint-disable-next-line react/prop-types
+const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, orgName, onLogout }) => {
   const navItems = [
     { id: 'overview', label: 'Overview', icon: <FaTh /> },
     { id: 'doctors', label: 'Available Doctors', icon: <FaUserMd /> },
@@ -74,6 +75,7 @@ const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, on
         <div style={{ overflow: 'hidden' }}>
           <p style={{ color: 'white', fontWeight: 700, fontSize: '13px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{patientName || 'Patient'}</p>
           <p style={{ color: 'rgba(74,222,128,0.8)', fontSize: '11px', fontWeight: 500 }}>● Online</p>
+          {orgName && <p data-testid="org-name" style={{ color: 'rgba(255,255,255,0.55)', fontSize: '11px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={orgName}>{orgName}</p>}
         </div>
       </div>
 
@@ -828,7 +830,7 @@ const AIChatTab = () => {
 
 // ─── Main Dashboard Component ─────────────────────────────────────────────────
 const Dashboard = () => {
-  const { currentUser, logout } = useAuth();
+  const { currentUser, logout, org } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [doctors, setDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1191,6 +1193,7 @@ const Dashboard = () => {
         setActiveTab={setActiveTab}
         patientName={currentUser?.displayName}
         patientPhoto={currentUser?.photoURL}
+        orgName={org?.name}
         onLogout={handleLogout}
       />
 

@@ -6,6 +6,7 @@
 // Claims:   { role: 'patient' }
 //           { role: 'doctor', status: 'pending' | 'approved' }
 //           { role: 'admin' }                      (only via scripts/make-admin.js)
+//           + orgId (step 5.1, server/orgs.js): the user's organisation, by invite code or email domain
 // Profile:  role, and for doctors approvalStatus (same value as the status claim)
 
 import { adminAuth, adminDb, adminApisAvailable } from './firebaseAdmin.js';
@@ -69,10 +70,28 @@ export const setRole = async (uid, role, status = null) => {
  *   is the reviewed path that marks existing doctors 'approved'.
  * - No claim, no profile role: grant the requested role (patient, or doctor + pending).
  * - Nothing requested and nothing to migrate: { role: null } and no change (sign-up still in progress).
+ * Step 5.1: afterwards the user is placed in an organisation (invite code, else email domain)
+ * when they are not in one yet; the response carries orgId. An invalid code is a 400 INVITE_INVALID
+ * and nothing is changed.
  * @param {string} uid verified uid from requireAuth
  * @param {string|null} requestedRole
+ * @param {string|null} inviteCode
  */
-export const registerRole = async (uid, requestedRole = null) => {
+export const registerRole = async (uid, requestedRole = null, inviteCode = null) => {
+  const { resolveOrgOnRegister, findOrgByInvite } = await import('./orgs.js');
+  if (inviteCode) await findOrgByInvite(inviteCode); // fail early, before any role is written
+  const result = await registerRoleOnly(uid, requestedRole);
+  if (!result.role) return { ...result, orgId: null };
+  try {
+    const user = await adminAuth().getUser(uid);
+    const org = await resolveOrgOnRegister(uid, user.customClaims?.orgId || null, user.email, inviteCode);
+    return { ...result, orgId: org.orgId, changed: result.changed || org.changed, ...(org.via ? { orgVia: org.via } : {}), ...(org.orgWarning ? { orgWarning: org.orgWarning } : {}) };
+  } catch (err) {
+    throw wrapAdminError(err);
+  }
+};
+
+const registerRoleOnly = async (uid, requestedRole = null) => {
   if (requestedRole !== null && !SELF_SERVICE_ROLES.includes(requestedRole)) {
     throw new RoleError('role must be patient or doctor', 400, 'ROLE_INVALID');
   }

@@ -77,6 +77,9 @@ beforeEach(async () => {
     await db.doc(`clientRecords/${DOCTOR_A}_${PATIENT_A}`).set({ doctorId: DOCTOR_A, patientId: PATIENT_A, goals: [{ id: 'g1', text: 'Sleep', status: 'active' }], safetyPlan: { warningSigns: 'x' } });
     await db.doc(`userProfiles/${PATIENT_A}/journal/j1`).set({ text: 'private thoughts', date: '2026-12-08', mood: 'Sad', sharedWith: DOCTOR_A });
     await db.doc('alerts/al2').set({ patientId: PATIENT_B, doctorId: null, level: 'high', status: 'open', count: 1 });
+    await db.doc('orgs/du').set({ name: 'Delhi University', type: 'college', emailDomains: ['du.ac.in'], seats: 100, plan: 'basic', active: true, memberCount: 1 });
+    await db.doc('orgs/du/inviteCodes/TRUAAAABBBB').set({ code: 'TRU-AAAA-BBBB', codeKey: 'TRUAAAABBBB', active: true, uses: 0, maxUses: 0 });
+    await db.doc('orgs/iit').set({ name: 'IIT', type: 'college', emailDomains: ['iit.ac.in'], seats: 0, plan: 'trial', active: true, memberCount: 0 });
 
     await db.doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).set({ note: 'private note' });
     await db.doc(`users/${PATIENT_A}/testResults/t1`).set({ score: 3, timestamp: 1 });
@@ -357,6 +360,33 @@ describe("patient's own safety plan (step 4.4)", () => {
     await assertFails(patientB().doc(plan(PATIENT_B, 'x')).set(data)); // wrong doc id
     await assertFails(patientA().doc(plan(PATIENT_A)).set({ ...data, warningSigns: 'x'.repeat(2001) }));
     await assertFails(patientA().doc(plan(PATIENT_A)).set({ ...data, notes: 'extra field' }));
+  });
+});
+
+describe('organisations (step 5.1)', () => {
+  const member = () => withToken(PATIENT_A, { role: 'patient', orgId: 'du' });
+  const otherOrg = () => withToken(PATIENT_B, { role: 'patient', orgId: 'iit' });
+  test('a member reads their own org; admins read any', async () => {
+    await assertSucceeds(member().doc('orgs/du').get());
+    await assertSucceeds(admin().doc('orgs/du').get());
+    await assertSucceeds(admin().collection('orgs').get());
+  });
+  test('nobody reads another org, or any org without an orgId claim', async () => {
+    await assertFails(otherOrg().doc('orgs/du').get());
+    await assertFails(patientA().doc('orgs/du').get()); // no orgId claim
+    await assertFails(doctorA().collection('orgs').get());
+    await assertFails(signedOut().doc('orgs/du').get());
+  });
+  test('invite codes are never readable or writable by clients; orgs are server-written', async () => {
+    await assertFails(member().doc('orgs/du/inviteCodes/TRUAAAABBBB').get());
+    await assertFails(admin().collection('orgs/du/inviteCodes').get());
+    await assertFails(member().collection('orgs/du/inviteCodes').add({ code: 'X', active: true }));
+    await assertFails(admin().doc('orgs/du').update({ seats: 1000 }));
+    await assertFails(member().doc('orgs/new').set({ name: 'Mine' }));
+  });
+  test('the orgId on a profile is server-only', async () => {
+    await assertFails(patientA().doc(`userProfiles/${PATIENT_A}`).update({ orgId: 'du' }));
+    await assertFails(patientA().doc(`userProfiles/${PATIENT_A}`).update({ orgJoinedAt: 'now' }));
   });
 });
 

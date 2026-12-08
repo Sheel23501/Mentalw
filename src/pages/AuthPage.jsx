@@ -31,6 +31,7 @@ function AuthPage() {
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [userType, setUserType] = useState('patient');
+  const [inviteCode, setInviteCode] = useState(''); // step 5.1: optional organisation invite code
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState('');
   const [verificationId, setVerificationId] = useState(null);
@@ -54,9 +55,13 @@ function AuthPage() {
   // On failure the user is signed out again so the next attempt starts clean.
   const finishSignIn = async (user) => {
     try {
-      await requestRole(user, userType);
+      await requestRole(user, userType, inviteCode.trim() || null);
     } catch (err) {
-      setError(err.code === 'ROLE_CONFLICT' ? ROLE_CONFLICT_MESSAGE : err.message);
+      setError(err.code === 'ROLE_CONFLICT' ? ROLE_CONFLICT_MESSAGE
+        : err.code === 'INVITE_INVALID' ? 'That invite code is not valid. Check it with your institution, or leave it blank.'
+          : err.code === 'ORG_CONFLICT' ? 'This account already belongs to another organisation. Leave the invite code blank to sign in.'
+            : err.code === 'ORG_FULL' ? 'Your organisation has no seats left. Please contact your institution.'
+              : err.message);
       console.error('Role request failed:', err.code || err.message);
       await signOut(auth);
       return;
@@ -270,6 +275,21 @@ function AuthPage() {
             ? 'Sign in as a healthcare professional to provide care and support'
             : 'Sign in as a patient to access mental health support and resources'}
         </p>
+
+        {/* Organisation invite code (step 5.1). Institution email addresses join automatically. */}
+        <div>
+          <input
+            type="text"
+            autoComplete="off"
+            aria-label="Invite code"
+            className="block w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500 uppercase"
+            placeholder="Invite code from your institution (optional)"
+            value={inviteCode}
+            onChange={(e) => setInviteCode(e.target.value)}
+            maxLength={16}
+          />
+          <p className="mt-1 text-xs text-gray-400 text-center">Using your college or company email? You join your institution automatically.</p>
+        </div>
 
         {/* Auth Methods */}
         <div className="space-y-4">
