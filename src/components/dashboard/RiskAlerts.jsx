@@ -6,7 +6,7 @@ import { listenForOpenAlerts, markAlertContacted } from '../../services/firestor
 // when one of their patients sends a high-risk message (AI chat or counsellor chat). Shows
 // nothing when there are none. Styled like the other DoctorDashboard cards (inline styles).
 
-const SOURCE_LABEL = { ai_chat: 'AI companion chat', counsellor_chat: 'Chat with you' };
+const SOURCE_LABEL = { ai_chat: 'AI companion chat', counsellor_chat: 'Chat with you', handoff: 'Asked to talk to a person (AI chat)' };
 
 const timeAgo = (ts) => {
   const ms = ts?.toMillis?.();
@@ -59,7 +59,10 @@ const RiskAlerts = ({ doctorId }) => {
             <div style={{ minWidth: 0 }}>
               <p style={{ color: '#1f2937', fontWeight: 700, fontSize: '15px' }}>
                 {a.patientName || 'Patient'}
-                <span style={{ marginLeft: '8px', background: '#fee2e2', color: '#b91c1c', fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', textTransform: 'uppercase' }}>{a.level || 'high'} risk</span>
+                <span style={{ marginLeft: '8px', background: a.level === 'request' ? '#fef3c7' : '#fee2e2', color: a.level === 'request' ? '#92400e' : '#b91c1c', fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', textTransform: 'uppercase' }}>{a.level === 'request' ? 'asked for help' : `${a.level || 'high'} risk`}</span>
+                {a.handoffRequested && a.level !== 'request' && (
+                  <span style={{ marginLeft: '6px', background: '#fef3c7', color: '#92400e', fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', textTransform: 'uppercase' }}>asked to talk</span>
+                )}
               </p>
               <p style={{ color: '#6b7280', fontSize: '12px', marginTop: '4px' }}>
                 {SOURCE_LABEL[a.lastSource || a.source] || 'Chat'} · {timeAgo(a.lastAt)}

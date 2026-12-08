@@ -12,6 +12,7 @@ import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { chatWithCompanion, analyzeChatSession, isConfigured as isGeminiConfigured, GeminiError } from './server/ai.js';
 import { isChatId, saveExchange } from './server/aiChats.js';
+import { startHandoff, HANDOFF_REASONS } from './server/handoff.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import cron from 'node-cron';
 
@@ -675,6 +676,7 @@ httpServer.listen(PORT, () => {
   console.log('  GET|PUT /api/clients/:patientId/record - Client record for their counsellor');
   console.log('  POST /api/auth/register - Set the caller\'s role claim (patient | doctor)');
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
+  console.log('  POST /api/handoff - Talk to a human: counsellor, earliest slot, alert');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
   console.log('  POST /api/hf/chat - Hugging Face Router (OpenAI-compatible) chat completions');
   console.log(`🔐 ${describeAuth()}; all /api routes and sockets require a Firebase ID token`);
@@ -925,6 +927,26 @@ app.post('/api/ai/chat', async (req, res) => {
     return res.json({ success: true, ...result, chatId, history_saved });
   } catch (error) {
     return sendAiError(res, error);
+  }
+});
+
+/**
+ * POST /api/handoff  (step 4.7)
+ * Body: { reason: 'button'|'crisis', chatId? }
+ * Patients only. Returns { counsellor, earliestSlot, hasAvailability, alert, notified } and raises
+ * (or adds to) an alert for the patient's counsellor, or for admins when there is none.
+ */
+app.post('/api/handoff', async (req, res) => {
+  if (!requireAdminApis(res)) return;
+  if (req.user.role !== 'patient') return res.status(403).json({ success: false, code: 'NOT_PATIENT', error: 'Only patients can ask for a handoff' });
+  const { reason, chatId = null } = req.body || {};
+  if (!HANDOFF_REASONS.includes(reason)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'reason must be button or crisis' });
+  if (chatId !== null && !isChatId(chatId)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'invalid chatId' });
+  try {
+    return res.json({ success: true, ...(await startHandoff(req.user, { reason, chatId })) });
+  } catch (err) {
+    console.error('Handoff failed:', err?.message || err);
+    return res.status(500).json({ success: false, error: 'Could not reach the care team. Please call a helpline.' });
   }
 });
 

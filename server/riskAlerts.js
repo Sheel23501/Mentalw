@@ -36,6 +36,44 @@ export const findCounsellor = async (patientId) => {
 export const chatCounsellor = (chat, patientId) =>
   (chat.participants || []).find((p) => p !== patientId) || chat.id.split('_').find((p) => p && p !== patientId) || null;
 
+/** The patient's open alert for this counsellor raised in the last DEDUPE_MINUTES, if any. */
+const findRecentOpenAlert = async (patientId, doctorId) => {
+  const open = await adminDb().collection('alerts').where('patientId', '==', patientId).where('status', '==', 'open').get();
+  const cutoff = Date.now() - DEDUPE_MINUTES * 60 * 1000;
+  return open.docs.find((d) => (d.get('doctorId') ?? null) === doctorId && (d.get('lastAt')?.toMillis?.() ?? 0) >= cutoff) || null;
+};
+
+const patientNameOf = async (patientId) => {
+  const profile = await adminDb().collection('userProfiles').doc(patientId).get();
+  return profile.get('displayName') || profile.get('name') || profile.get('email') || 'Patient';
+};
+
+/**
+ * Step 4.7: the patient asked to talk to a person (reason 'button') or the AI chat opened the
+ * handoff after a high-risk message (reason 'crisis'). Adds to the patient's recent open alert for
+ * the same counsellor (keeping its risk details), or creates one: level 'high' for a crisis,
+ * 'request' for a plain request. Only an explicit request sets handoffRequested.
+ * @returns {Promise<{ id: string, created: boolean, doctorId: string|null }>}
+ */
+export const raiseHandoffAlert = async ({ patientId, doctorId, reason, chatId = null }) => {
+  const db = adminDb();
+  const now = FieldValue.serverTimestamp();
+  const asked = reason === 'button';
+  const existing = await findRecentOpenAlert(patientId, doctorId);
+  if (existing) {
+    if (asked) await existing.ref.update({ handoffRequested: true, handoffAt: now, lastSource: 'handoff', lastAt: now, updatedAt: now });
+    return { id: existing.id, created: false, doctorId };
+  }
+  const ref = await db.collection('alerts').add({
+    patientId, patientName: await patientNameOf(patientId), doctorId,
+    level: asked ? 'request' : 'high', status: 'open', source: 'handoff', lastSource: 'handoff', chatId, messageId: null,
+    handoffRequested: asked, ...(asked ? { handoffAt: now } : {}),
+    riskReason: asked ? 'Asked to talk to a person from the AI chat' : 'High-risk message in the AI chat',
+    keywords_hit: [], count: 1, createdAt: now, lastAt: now, updatedAt: now,
+  });
+  return { id: ref.id, created: true, doctorId };
+};
+
 /**
  * Create alerts/{id} for a high-risk message, or add to the patient's open alert for the same
  * counsellor if it was raised in the last 30 minutes (ALERT_DEDUPE_MINUTES), so a crisis
@@ -51,9 +89,7 @@ export const raiseAlert = async ({ patientId, doctorId, source, fields, rolling,
     rolling, recentRisks: recent,
   };
 
-  const open = await db.collection('alerts').where('patientId', '==', patientId).where('status', '==', 'open').get();
-  const cutoff = Date.now() - DEDUPE_MINUTES * 60 * 1000;
-  const existing = open.docs.find((d) => (d.get('doctorId') ?? null) === doctorId && (d.get('lastAt')?.toMillis?.() ?? 0) >= cutoff);
+  const existing = await findRecentOpenAlert(patientId, doctorId);
   if (existing) {
     const update = { ...latest, count: FieldValue.increment(1) };
     if (fields.keywords_hit.length) update.keywords_hit = FieldValue.arrayUnion(...fields.keywords_hit);
@@ -61,8 +97,7 @@ export const raiseAlert = async ({ patientId, doctorId, source, fields, rolling,
     return { id: existing.id, created: false, doctorId };
   }
 
-  const profile = await db.collection('userProfiles').doc(patientId).get();
-  const patientName = profile.get('displayName') || profile.get('name') || profile.get('email') || 'Patient';
+  const patientName = await patientNameOf(patientId);
   const ref = await db.collection('alerts').add({
     patientId, patientName, doctorId, level: 'high', status: 'open', source, chatId, messageId,
     keywords_hit: fields.keywords_hit, count: 1, createdAt: now, ...latest,

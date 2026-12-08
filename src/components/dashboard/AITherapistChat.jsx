@@ -7,6 +7,7 @@ import { useVoiceAssistant } from '../../utils/useVoiceAssistant';
 import CrisisBanner from './CrisisBanner.jsx';
 import { useAuth } from '../../contexts/AuthContext';
 import { loadLatestChat, newChatId } from '../../services/aiChats';
+import HandoffPanel from './HandoffPanel.jsx';
 
 // Step 4.6: shown at the top of the chat at all times
 const AI_LABEL = 'You are talking to an AI, not a counsellor';
@@ -58,6 +59,10 @@ const AITherapistChat = ({ autoOpen = false }) => {
   const [riskLevel, setRiskLevel] = useState(null);
   // Crisis banner with helplines when a message is high risk (step 2.5)
   const [showCrisis, setShowCrisis] = useState(false);
+  // Talk-to-a-human panel (step 4.7): null, or why it opened ('button' | 'crisis'); count re-keys it
+  const [handoff, setHandoff] = useState(null);
+  const [handoffCount, setHandoffCount] = useState(0);
+  const openHandoff = (why) => { setHandoff(why); setHandoffCount((n) => n + 1); };
   const [currentTip, setCurrentTip] = useState(null);
 
   // Voice assistant hook
@@ -203,6 +208,7 @@ const AITherapistChat = ({ autoOpen = false }) => {
       }
       if (typeof result === 'object' && result.crisis) {
         setShowCrisis(true);
+        if (!handoff) openHandoff('crisis'); // step 4.7: offer a person straight away
       }
       if (tip) {
         setCurrentTip(tip);
@@ -290,7 +296,8 @@ const AITherapistChat = ({ autoOpen = false }) => {
   }
 
   return (
-    <div className="bg-white rounded-2xl shadow-xl border border-green-100 flex flex-col h-[600px] overflow-hidden">
+    <div className="relative bg-white rounded-2xl shadow-xl border border-green-100 flex flex-col h-[600px] overflow-hidden">
+      {handoff && <HandoffPanel key={handoffCount} reason={handoff} chatId={chatId} onClose={() => setHandoff(null)} />}
       {/* Header */}
       <div className="bg-gradient-to-r from-green-500 to-green-600 text-white px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -371,7 +378,12 @@ const AITherapistChat = ({ autoOpen = false }) => {
 
       {/* Step 4.6: always say who the user is talking to */}
       <div role="note" data-testid="ai-label" className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-center">
-        <p className="text-xs font-semibold text-amber-800">{AI_LABEL}.</p>
+        <p className="text-xs font-semibold text-amber-800">
+          {AI_LABEL}.{' '}
+          <button type="button" onClick={() => openHandoff('button')} className="ml-1 rounded-full bg-amber-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700">
+            Talk to a person
+          </button>
+        </p>
         <p className="text-[11px] text-amber-700">It can get things wrong and cannot help in an emergency.{historyNotice ? ` ${historyNotice}` : ' Your conversation is saved so you can come back to it; only you can see it.'}</p>
       </div>
 
