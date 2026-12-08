@@ -11,6 +11,7 @@ import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { chatWithCompanion, analyzeChatSession, isConfigured as isGeminiConfigured, GeminiError } from './server/ai.js';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 
 // Load environment variables
 dotenv.config(); // loads .env by default
@@ -24,37 +25,66 @@ try {
 
 const app = express();
 
-// Enhanced CORS configuration — accept any localhost port for dev
+// ============== Auth (step 1.5) ==============
+// Imported after dotenv so server/auth.js sees FIREBASE_* from .env.
+const { requireAuth, socketAuth, describeAuth } = await import('./server/auth.js');
+
+// ============== CORS ==============
+// Allowed browser origins: ALLOWED_ORIGINS (comma-separated, e.g. https://app.example.org)
+// plus any localhost / 127.0.0.1 port for development.
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
 const corsOriginCheck = (origin, callback) => {
-  // Allow requests with no origin (mobile apps, curl, etc.)
+  // Requests with no Origin header (curl, server-to-server) carry no CORS risk
   if (!origin) return callback(null, true);
-  // Allow any localhost / 127.0.0.1 origin
-  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-    return callback(null, true);
-  }
-  callback(new Error('Not allowed by CORS'));
+  if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return callback(null, true);
+  // Not allowed: answer without CORS headers (the browser blocks the response)
+  return callback(null, false);
 };
 
-app.use(cors({
-
-  origin: [
-    'http://localhost:5173',
-    'http://localhost:5174',
-    'http://localhost:5175',
-    'http://localhost:5176',
-    'http://localhost:4000',
-    'http://localhost:4002',
-    'http://localhost:4003',
-    'http://localhost:4004',
-    'http://localhost:4005',
-  ],
-
+const corsOptions = {
+  origin: corsOriginCheck,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
-}));
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
+app.use(cors(corsOptions));
 
 app.use(express.json());
+
+// ============== Rate limiting + auth for every /api route (step 1.5) ==============
+const perMinute = (name, fallback) => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+const rateLimited = { success: false, code: 'RATE_LIMITED', error: 'Too many requests, please slow down' };
+
+// Per IP, before auth, so unauthenticated traffic is capped too
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: perMinute('API_RATE_LIMIT_PER_MIN', 300),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: rateLimited,
+});
+// Per signed-in user for the AI routes (they cost money)
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: perMinute('AI_RATE_LIMIT_PER_MIN', 30),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.uid || ipKeyGenerator(req.ip),
+  message: rateLimited,
+});
+
+app.use('/api', apiLimiter);
+app.use('/api', requireAuth); // every /api route needs a Firebase ID token
+app.use('/api/ai', aiLimiter);
 
 // Twilio credentials - keep these server-side only!
 const TWILIO_ACCOUNT_SID = process.env.TWILIO_ACCOUNT_SID || '';
@@ -258,24 +288,11 @@ const PORT = 4000; // Changed port from 3001 to 4000
 // Create HTTP server and attach Socket.IO for WebRTC signaling
 const httpServer = createServer(app);
 const io = new SocketIOServer(httpServer, {
-  cors: {
-
-    origin: [
-      'http://localhost:5173',
-      'http://localhost:5174',
-      'http://localhost:5175',
-      'http://localhost:5176',
-      'http://localhost:4000',
-      'http://localhost:4002',
-      'http://localhost:4003',
-      'http://localhost:4004',
-      'http://localhost:4005',
-    ],
-
-    credentials: true,
-    methods: ['GET', 'POST']
-  }
+  cors: { origin: corsOriginCheck, credentials: true, methods: ['GET', 'POST'] },
 });
+
+// Every socket must present a valid Firebase ID token in the handshake (auth.token)
+io.use(socketAuth);
 
 // ============== WebRTC Signaling Server ==============
 const connectedUsers = new Map(); // socketId -> { userId, userName }
@@ -287,7 +304,13 @@ io.on('connection', (socket) => {
 
   // Register user
   socket.on('user:register', (data, callback) => {
-    const { userId, userName, userImage } = data;
+    // Identity comes from the verified token, never from the client payload
+    const userId = socket.data.user.uid;
+    const userName = data?.userName || socket.data.user.name || 'User';
+    const userImage = data?.userImage;
+    if (data?.userId && data.userId !== userId) {
+      console.warn(`⚠️  user:register ignored client userId that does not match the signed-in user (socket ${socket.id})`);
+    }
     connectedUsers.set(socket.id, { userId, userName, userImage, socketId: socket.id });
     userSocketMap.set(userId, socket.id); // reverse lookup
     console.log(`✅ User registered: ${userName} (${userId}) -> socket ${socket.id}`);
@@ -586,6 +609,8 @@ httpServer.listen(PORT, () => {
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
   console.log('  POST /api/hf/chat - Hugging Face Router (OpenAI-compatible) chat completions');
+  console.log(`🔐 ${describeAuth()}; all /api routes and sockets require a Firebase ID token`);
+  console.log(ALLOWED_ORIGINS.length ? `🌐 ALLOWED_ORIGINS: ${ALLOWED_ORIGINS.join(', ')} (+ localhost)` : '🌐 CORS: localhost only (set ALLOWED_ORIGINS for production)');
   console.log(isGeminiConfigured() ? '🤖 Gemini: configured' : '⚠️  Gemini: GEMINI_API_KEY not set — /api/ai/* will return 503');
   if (HF_TOKEN) {
     console.log(`HF text model: ${HF_TEXT_MODEL}`);

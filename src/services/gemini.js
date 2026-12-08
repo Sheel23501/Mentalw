@@ -3,8 +3,22 @@
 // so no API key is present in the browser bundle. Function names and return
 // shapes are unchanged from the previous browser-side implementation.
 
+import { auth } from '../config/firebase';
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const apiUrl = (p) => `${API_BASE_URL}${p}`;
+
+// Firebase ID token of the signed-in user; the server verifies it (step 1.5)
+const authHeaders = async () => {
+  const user = auth.currentUser;
+  if (!user) return {};
+  try {
+    return { Authorization: `Bearer ${await user.getIdToken()}` };
+  } catch (err) {
+    console.error('Could not get sign-in token:', err?.code || err);
+    return {};
+  }
+};
 
 // ============== CONVERSATION TRACKING (Stress-Based Escalation) ==============
 // Kept client-side for now; replaced by rolling risk from the emotion service in step 2.5.
@@ -38,7 +52,7 @@ export const getEscalationStatus = () => {
 export const getGeminiResponse = async (messages, options = {}) => {
   const res = await fetch(apiUrl('/api/ai/chat'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify({ messages, options }),
   });
   const data = await res.json().catch(() => ({}));
@@ -66,7 +80,7 @@ export const analyzeChatSession = async (messages) => {
   try {
     const res = await fetch(apiUrl('/api/ai/analyze'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify({ messages: messages.map((m) => ({ senderRole: m.senderRole, text: m.text })) }),
     });
     const data = await res.json().catch(() => ({}));

@@ -2,6 +2,7 @@
 // Handles peer-to-peer video connections using WebRTC
 
 import io from 'socket.io-client';
+import { auth } from '../config/firebase';
 
 class WebRTCVideoCall {
   constructor(serverUrl) {
@@ -36,12 +37,20 @@ class WebRTCVideoCall {
   }
 
   /**
-   * Initialize socket connection
+   * Initialize socket connection.
+   * The handshake carries the signed-in user's Firebase ID token (step 1.5); the
+   * auth callback runs on every (re)connect, so a refreshed token is always sent.
+   * @param {() => Promise<string|undefined>} [getToken] token provider (defaults to Firebase Auth)
    */
-  connect() {
+  connect(getToken = () => auth.currentUser?.getIdToken()) {
     return new Promise((resolve, reject) => {
       try {
         this.socket = io(this.serverUrl, {
+          auth: async (cb) => {
+            let token;
+            try { token = await getToken(); } catch { token = undefined; }
+            cb(token ? { token } : {});
+          },
           reconnection: true,
           reconnectionDelay: 1000,
           reconnectionDelayMax: 5000,
