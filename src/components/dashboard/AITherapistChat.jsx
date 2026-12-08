@@ -1,10 +1,23 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { FiSend, FiX, FiMessageCircle, FiMic, FiMicOff, FiVolume2, FiVolumeX } from 'react-icons/fi';
+import { FiSend, FiX, FiMessageCircle, FiMic, FiMicOff, FiVolume2, FiVolumeX, FiPlus } from 'react-icons/fi';
 import { BsRobot } from 'react-icons/bs';
 import { FaHeart } from 'react-icons/fa';
 import { getGeminiResponse, resetConversationTracking } from '../../services/gemini';
 import { useVoiceAssistant } from '../../utils/useVoiceAssistant';
 import CrisisBanner from './CrisisBanner.jsx';
+import { useAuth } from '../../contexts/AuthContext';
+import { loadLatestChat, newChatId } from '../../services/aiChats';
+
+// Step 4.6: shown at the top of the chat at all times
+const AI_LABEL = 'You are talking to an AI, not a counsellor';
+// Messages sent per request (the server accepts up to 60); older ones stay in the saved history
+const CONTEXT_MESSAGES = 40;
+const greeting = () => ({
+  id: 'greeting',
+  role: 'assistant',
+  content: "Hey! I'm so glad you're here 💛 Whatever's on your mind — big or small — I want to hear it. How are you doing today? Like, how are you REALLY doing?",
+  timestamp: new Date(),
+});
 
 // Helper to get emoji for emotion
 const getEmotionEmoji = (emotion) => {
@@ -25,14 +38,13 @@ const getEmotionEmoji = (emotion) => {
 };
 
 const AITherapistChat = ({ autoOpen = false }) => {
-  const [messages, setMessages] = useState([
-    {
-      id: 1,
-      role: 'assistant',
-      content: "Hey! I'm so glad you're here 💛 Whatever's on your mind — big or small — I want to hear it. How are you doing today? Like, how are you REALLY doing?",
-      timestamp: new Date()
-    }
-  ]);
+  const { currentUser } = useAuth();
+  const uid = currentUser?.uid;
+  const [messages, setMessages] = useState(() => [greeting()]);
+  // Step 4.6: the conversation is saved by the server under this id and reloaded on refresh
+  const [chatId, setChatId] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyNotice, setHistoryNotice] = useState('');
   const [inputMessage, setInputMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(autoOpen);
@@ -64,6 +76,48 @@ const AITherapistChat = ({ autoOpen = false }) => {
     setVoiceEnabled,
     clearTranscript,
   } = useVoiceAssistant();
+
+  // Reload the most recent conversation (step 4.6)
+  useEffect(() => {
+    if (!uid) return undefined;
+    let cancelled = false;
+    setHistoryLoading(true);
+    loadLatestChat(uid)
+      .then((chat) => {
+        if (cancelled) return;
+        if (chat && chat.messages.length) {
+          setChatId(chat.chatId);
+          setMessages([greeting(), ...chat.messages]);
+          const lastReply = [...chat.messages].reverse().find((m) => m.role === 'assistant');
+          if (lastReply?.crisis) setShowCrisis(true);
+        } else {
+          setChatId(newChatId());
+        }
+      })
+      .catch((err) => {
+        console.error('Could not load AI chat history:', err.code || err.message);
+        if (!cancelled) {
+          setChatId(newChatId());
+          setHistoryNotice('Your earlier conversation could not be loaded.');
+        }
+      })
+      .finally(() => { if (!cancelled) setHistoryLoading(false); });
+    return () => { cancelled = true; };
+  }, [uid]);
+
+  const startNewChat = () => {
+    if (isSpeaking) stopSpeaking();
+    resetConversationTracking();
+    setChatId(newChatId());
+    setMessages([greeting()]);
+    setShowCrisis(false);
+    setTextEmotion(null);
+    setRiskLevel(null);
+    setCurrentTip(null);
+    setError(null);
+    setHistoryNotice('');
+    setInputMessage('');
+  };
 
   // Auto-scroll to bottom when new messages arrive
   const scrollToBottom = () => {
@@ -102,7 +156,7 @@ const AITherapistChat = ({ autoOpen = false }) => {
   const handleSendMessage = async (e) => {
     e.preventDefault();
     
-    if (!inputMessage.trim() || isLoading) return;
+    if (!inputMessage.trim() || isLoading || historyLoading) return;
 
     const userMessage = {
       id: Date.now(),
@@ -119,13 +173,19 @@ const AITherapistChat = ({ autoOpen = false }) => {
 
     try {
       // Prepare conversation history for API
-      const conversationHistory = [...messages, userMessage].map(msg => ({
-        role: msg.role,
-        content: msg.content
-      }));
+      const conversationHistory = [...messages, userMessage]
+        .filter(msg => !msg.isError)
+        .slice(-CONTEXT_MESSAGES)
+        .map(msg => ({
+          role: msg.role,
+          content: msg.content
+        }));
 
-      // Get AI response with emotion analysis
-      const result = await getGeminiResponse(conversationHistory);
+      // Get AI response with emotion analysis; the server saves the exchange under chatId (4.6)
+      const result = await getGeminiResponse(conversationHistory, {}, chatId);
+      if (typeof result === 'object' && chatId) {
+        setHistoryNotice(result.history_saved === false ? 'This conversation is not being saved right now.' : '');
+      }
       
       // Handle both old string format and new object format
       const aiResponseText = typeof result === 'string' ? result : result.response;
@@ -210,6 +270,9 @@ const AITherapistChat = ({ autoOpen = false }) => {
           </div>
         </div>
         
+        <p className="mb-3 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800" data-testid="ai-label">
+          {AI_LABEL}.
+        </p>
         <p className="text-gray-600 mb-4 text-sm">
           Chat with our AI companion for immediate emotional support. It is not a counsellor
           and not an emergency service. Available anytime you need someone to talk to.
@@ -220,7 +283,7 @@ const AITherapistChat = ({ autoOpen = false }) => {
           className="w-full bg-gradient-to-r from-green-500 to-green-600 text-white py-3 px-6 rounded-xl font-semibold hover:from-green-600 hover:to-green-700 transition-all duration-200 flex items-center justify-center gap-2 shadow-md"
         >
           <FiMessageCircle className="w-5 h-5" />
-          Start Conversation
+          {messages.length > 1 ? 'Continue Conversation' : 'Start Conversation'}
         </button>
       </div>
     );
@@ -285,6 +348,15 @@ const AITherapistChat = ({ autoOpen = false }) => {
             </button>
           )}
           <button
+            type="button"
+            onClick={startNewChat}
+            disabled={isLoading || historyLoading || messages.length <= 1}
+            className="flex items-center gap-1 bg-white/20 hover:bg-white/30 px-2.5 py-1.5 rounded-full text-xs font-medium transition disabled:opacity-50"
+            title="Start a new conversation (this one stays saved)"
+          >
+            <FiPlus className="w-3.5 h-3.5" /> New chat
+          </button>
+          <button
             onClick={() => {
               setIsOpen(false);
               resetConversationTracking(); // Reset escalation when closing
@@ -297,11 +369,21 @@ const AITherapistChat = ({ autoOpen = false }) => {
         </div>
       </div>
 
+      {/* Step 4.6: always say who the user is talking to */}
+      <div role="note" data-testid="ai-label" className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-center">
+        <p className="text-xs font-semibold text-amber-800">{AI_LABEL}.</p>
+        <p className="text-[11px] text-amber-700">It can get things wrong and cannot help in an emergency.{historyNotice ? ` ${historyNotice}` : ' Your conversation is saved so you can come back to it; only you can see it.'}</p>
+      </div>
+
       {/* Messages Area */}
       <div className="flex-1 overflow-y-auto px-4 py-6 bg-gradient-to-b from-green-50/30 to-white space-y-4">
+        {historyLoading && (
+          <p className="text-center text-xs text-gray-400">Loading your conversation...</p>
+        )}
         {messages.map((message) => (
           <div
             key={message.id}
+            data-role={message.role}
             className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'} animate-fadeIn`}
           >
             <div

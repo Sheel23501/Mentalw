@@ -94,6 +94,16 @@ service cloud.firestore {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && journalOk();
       }
+      // AI chat history (step 4.6): written only by the server (server/aiChats.js) so nobody can
+      // edit what the AI said. The owner reads and may delete; nobody else, counsellors included.
+      match /aiChats/{chatId} {
+        allow read, delete: if isOwner(userId);
+        allow write: if false;
+        match /messages/{messageId} {
+          allow read, delete: if isOwner(userId);
+          allow write: if false;
+        }
+      }
 
       // Emotion-service scores per message (step 2.4), no message text. Written only by
       // the server (Admin SDK), so nobody can lower their own risk.

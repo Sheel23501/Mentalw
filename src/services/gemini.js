@@ -36,13 +36,14 @@ export const getEscalationStatus = () => {
  * Send the conversation to the server and get a companion reply.
  * @param {Array<{role:'user'|'assistant', content:string}>} messages
  * @param {{ skipEmotionAnalysis?: boolean }} options
+ * @param {string|null} chatId when set, the server saves this exchange to the user's AI chat history (step 4.6)
  * @returns {Promise<{response, emotion, sentiment, stress_score, risk_level, needs_escalation, tip, escalated}>}
  */
-export const getGeminiResponse = async (messages, options = {}) => {
+export const getGeminiResponse = async (messages, options = {}, chatId = null) => {
   const res = await fetch(apiUrl('/api/ai/chat'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-    body: JSON.stringify({ messages, options }),
+    body: JSON.stringify({ messages, options, ...(chatId ? { chatId } : {}) }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

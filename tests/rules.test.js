@@ -360,6 +360,32 @@ describe("patient's own safety plan (step 4.4)", () => {
   });
 });
 
+describe('AI chat history (step 4.6)', () => {
+  const chat = (uid) => `userProfiles/${uid}/aiChats/chat12345`;
+  test('the owner reads their chats and messages, newest chat first', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc(chat(PATIENT_A)).set({ title: 'hi', updatedAt: 2 });
+      await ctx.firestore().doc(`${chat(PATIENT_A)}/messages/m1`).set({ role: 'user', content: 'hi', createdAt: 1 });
+    });
+    await assertSucceeds(patientA().collection(`userProfiles/${PATIENT_A}/aiChats`).orderBy('updatedAt', 'desc').limit(1).get());
+    await assertSucceeds(patientA().collection(`${chat(PATIENT_A)}/messages`).orderBy('createdAt').get());
+  });
+  test('only the server writes: the owner cannot add or change a message', async () => {
+    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc(`${chat(PATIENT_A)}/messages/m1`).set({ role: 'assistant', content: 'hello', createdAt: 1 }));
+    await assertFails(patientA().collection(`${chat(PATIENT_A)}/messages`).add({ role: 'assistant', content: 'forged', createdAt: 2 }));
+    await assertFails(patientA().doc(`${chat(PATIENT_A)}/messages/m1`).update({ content: 'edited' }));
+    await assertFails(patientA().doc(chat(PATIENT_A)).set({ title: 'x' }));
+    await assertSucceeds(patientA().doc(`${chat(PATIENT_A)}/messages/m1`).delete());
+  });
+  test('nobody else can read them, counsellors included', async () => {
+    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc(`${chat(PATIENT_A)}/messages/m1`).set({ role: 'user', content: 'private', createdAt: 1 }));
+    await assertFails(patientB().doc(`${chat(PATIENT_A)}/messages/m1`).get());
+    await assertFails(doctorA().collection(`${chat(PATIENT_A)}/messages`).get());
+    await assertFails(doctorA().collection(`userProfiles/${PATIENT_A}/aiChats`).get());
+    await assertFails(admin().collection(`${chat(PATIENT_A)}/messages`).get());
+  });
+});
+
 describe('PHQ-9 / GAD-7 results (step 4.5)', () => {
   const col = (uid) => `users/${uid}/testResults`;
   const ts = new Date('2026-12-08T10:00:00Z');

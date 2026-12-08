@@ -3,7 +3,7 @@
 // change them, so a user can't lower their own risk.
 //   - counsellor chat: fields added to chats/{chatId}/messages/{messageId}
 //   - every scored message (both chats): userProfiles/{uid}/emotionScores/{id}, without the
-//     message text (AI chat messages are not stored anywhere; team decision, step 2.4)
+//     message text (the AI chat text itself is kept separately since step 4.6, server/aiChats.js)
 //   - step 2.5: each score carries the rolling risk of the user's last 5 scores, and a high-risk
 //     message raises an alert for the user's counsellor (server/riskAlerts.js)
 

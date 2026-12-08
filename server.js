@@ -11,6 +11,7 @@ import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { chatWithCompanion, analyzeChatSession, isConfigured as isGeminiConfigured, GeminiError } from './server/ai.js';
+import { isChatId, saveExchange } from './server/aiChats.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import cron from 'node-cron';
 
@@ -863,11 +864,13 @@ app.put('/api/clients/:patientId/record', async (req, res) => {
 
 /**
  * POST /api/ai/chat
- * Body: { messages: [{ role: 'user'|'assistant', content }], options?: { skipEmotionAnalysis } }
+ * Body: { messages: [{ role: 'user'|'assistant', content }], options?: { skipEmotionAnalysis }, chatId? }
  * Companion reply from Gemini (server/ai.js). Risk comes from the emotion service (step 2.4):
  * response adds risk (low|medium|high|null), risk_source (emotion_service|gemini_fallback|null),
  * emotion_top, keywords_hit, crisis, score_saved, rolling_risk (step 2.5; a high-risk message also
  * raises an alert for the user's counsellor).
+ * Step 4.6: with a chatId, the user's latest message and the reply are saved to
+ * userProfiles/{uid}/aiChats/{chatId}/messages (server-only writes); response adds chatId, history_saved.
  */
 const MAX_AI_MESSAGES = 60;
 const MAX_AI_CHARS = 4000;
@@ -893,9 +896,10 @@ const sendAiError = (res, error) => {
 };
 
 app.post('/api/ai/chat', async (req, res) => {
-  const { messages, options = {} } = req.body || {};
+  const { messages, options = {}, chatId = null } = req.body || {};
   const problem = validateChatMessages(messages);
   if (problem) return res.status(400).json({ success: false, error: problem });
+  if (chatId !== null && !isChatId(chatId)) return res.status(400).json({ success: false, error: 'invalid chatId' });
   if (!isGeminiConfigured()) return res.status(503).json({ success: false, error: 'AI is not configured on the server (GEMINI_API_KEY missing)' });
   try {
     // Step 2.4: RoBERTa scores the user's latest message alongside the Gemini call and the
@@ -908,7 +912,17 @@ app.post('/api/ai/chat', async (req, res) => {
       messages.map((m) => ({ role: m.role, content: m.content })),
       { skipEmotionAnalysis: skip, riskCheck: scoring }
     );
-    return res.json({ success: true, ...result });
+    // Step 4.6: keep the conversation. A failed save never costs the user their reply.
+    let history_saved = false;
+    if (chatId && lastText && typeof result.response === 'string' && adminApisAvailable()) {
+      try {
+        await saveExchange(req.user.uid, chatId, { userText: lastText, reply: result.response, crisis: Boolean(result.crisis) });
+        history_saved = true;
+      } catch (err) {
+        console.error('Could not save AI chat history:', err?.message || err);
+      }
+    }
+    return res.json({ success: true, ...result, chatId, history_saved });
   } catch (error) {
     return sendAiError(res, error);
   }
