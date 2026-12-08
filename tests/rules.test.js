@@ -341,6 +341,25 @@ describe('journal (step 4.2)', () => {
   });
 });
 
+describe("patient's own safety plan (step 4.4)", () => {
+  const plan = (uid, id = 'current') => `userProfiles/${uid}/safetyPlan/${id}`;
+  const data = { warningSigns: 'Not sleeping', copingStrategies: 'Walk', peopleToContact: 'Sister', professionalContacts: 'Tele-MANAS 14416', sharedWith: null };
+  test('the patient saves, shares and reads their own plan', async () => {
+    await assertSucceeds(patientA().doc(plan(PATIENT_A)).set(data));
+    await assertSucceeds(patientA().doc(plan(PATIENT_A)).update({ sharedWith: DOCTOR_A, sharedAt: 'x', updatedAt: 'x' }));
+    await assertSucceeds(patientA().doc(plan(PATIENT_A)).get());
+  });
+  test('nobody else can read or write it, including the counsellor it is shared with', async () => {
+    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc(plan(PATIENT_A)).set({ ...data, sharedWith: DOCTOR_A }));
+    await assertFails(patientB().doc(plan(PATIENT_A)).get());
+    await assertFails(doctorA().doc(plan(PATIENT_A)).get());
+    await assertFails(doctorA().doc(plan(PATIENT_A)).update({ warningSigns: 'x' }));
+    await assertFails(patientB().doc(plan(PATIENT_B, 'x')).set(data)); // wrong doc id
+    await assertFails(patientA().doc(plan(PATIENT_A)).set({ ...data, warningSigns: 'x'.repeat(2001) }));
+    await assertFails(patientA().doc(plan(PATIENT_A)).set({ ...data, notes: 'extra field' }));
+  });
+});
+
 describe('bookings only through the server (steps 3.1, 3.5)', () => {
   const appt = { patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'Scheduled' };
   test('no client creates an appointment directly, verified or not', async () => {

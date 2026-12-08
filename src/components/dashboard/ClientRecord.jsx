@@ -216,6 +216,22 @@ const ClientRecord = ({ patientId, doctorId }) => {
         {notice4('goals')}
       </Section>
 
+      <Section title="Client's own safety plan" testId="client-safety-plan">
+        {!record.clientSafetyPlan ? <p style={empty}>Your client hasn&apos;t shared their own safety plan with you.</p> : (
+          <>
+            <p style={{ ...empty, marginBottom: '10px' }}>Written by your client and shared with you{record.clientSafetyPlan.updatedAt ? `; updated ${when(record.clientSafetyPlan.updatedAt)}` : ''}. Read-only.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              {SAFETY_PLAN_SECTIONS.filter((s) => record.clientSafetyPlan[s.key]).map((s) => (
+                <div key={s.key} style={{ background: '#f0fdf4', borderRadius: '10px', padding: '10px 12px' }}>
+                  <p style={{ fontSize: '12px', fontWeight: 700, color: '#15803d', marginBottom: '4px' }}>{s.label}</p>
+                  <p style={{ fontSize: '13px', color: '#374151', whiteSpace: 'pre-wrap' }}>{record.clientSafetyPlan[s.key]}</p>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </Section>
+
       <Section title="Safety plan (shared with your client)" testId="safety-plan">
         <p style={{ ...empty, marginBottom: '12px' }}>Write this together with your client. They can see it on their dashboard.</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>

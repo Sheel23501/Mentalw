@@ -78,7 +78,7 @@ export const getClientRecord = async (user, patientId) => {
   await assertOwnClient(user, patientId);
   const db = adminDb();
   const doctorId = user.uid;
-  const [profile, tests, moods, alerts, appts, record, journal] = await Promise.all([
+  const [profile, tests, moods, alerts, appts, record, journal, ownPlan] = await Promise.all([
     db.doc(`userProfiles/${patientId}`).get(),
     db.collection('mental_health_test_results').where('userId', '==', patientId).get(),
     db.collection(`userProfiles/${patientId}/moods`).get(),
@@ -87,6 +87,8 @@ export const getClientRecord = async (user, patientId) => {
     db.doc(`clientRecords/${recordId(doctorId, patientId)}`).get(),
     // Step 4.2: journal entries the client chose to share with this counsellor
     db.collection(`userProfiles/${patientId}/journal`).where('sharedWith', '==', doctorId).get(),
+    // Step 4.4: the client's own safety plan, if they shared it with this counsellor
+    db.doc(`userProfiles/${patientId}/safetyPlan/current`).get(),
   ]);
   const p = profile.exists ? profile.data() : {};
   return {
@@ -116,6 +118,9 @@ export const getClientRecord = async (user, patientId) => {
     goals: record.exists ? record.get('goals') || [] : [],
     safetyPlan: record.exists ? record.get('safetyPlan') || {} : {},
     recordUpdatedAt: record.exists ? iso(record.get('updatedAt')) : null,
+    clientSafetyPlan: ownPlan.exists && ownPlan.get('sharedWith') === doctorId
+      ? { ...Object.fromEntries(SAFETY_PLAN_FIELDS.map((k) => [k, ownPlan.get(k) || ''])), updatedAt: ownPlan.get('updatedAt') || null }
+      : null,
     journal: journal.docs.map((d) => ({ id: d.id, date: d.get('date') || null, mood: d.get('mood') || null, text: d.get('text') || '', sharedAt: d.get('sharedAt') || null }))
       .sort((a, b) => (b.date || '').localeCompare(a.date || '')),
   };

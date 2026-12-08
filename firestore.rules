@@ -62,6 +62,23 @@ service cloud.firestore {
         allow read, write: if isOwner(userId);
       }
 
+      // Safety plan (step 4.4): the patient's own plan, userProfiles/{uid}/safetyPlan/current.
+      // Private; optionally shared with one counsellor (sharedWith), who sees it in the client
+      // record through the server. Six text sections, each up to 2000 characters.
+      match /safetyPlan/{planId} {
+        function planText(d, k) { return !(k in d) || (d[k] is string && d[k].size() <= 2000); }
+        function planOk() {
+          let d = request.resource.data;
+          return planId == 'current'
+            && d.keys().hasOnly(['warningSigns', 'copingStrategies', 'reasonsToLive', 'peopleToContact', 'professionalContacts', 'safeEnvironment', 'sharedWith', 'sharedAt', 'updatedAt'])
+            && planText(d, 'warningSigns') && planText(d, 'copingStrategies') && planText(d, 'reasonsToLive')
+            && planText(d, 'peopleToContact') && planText(d, 'professionalContacts') && planText(d, 'safeEnvironment')
+            && (!('sharedWith' in d) || d.sharedWith == null || (d.sharedWith is string && d.sharedWith.size() <= 128));
+        }
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && planOk();
+      }
+
       // Journal (step 4.2): private to the patient. An entry may be shared with one counsellor
       // (sharedWith = their uid); the counsellor sees shared entries only through the server's
       // client record, which checks they work with this client. No one else can read them.
