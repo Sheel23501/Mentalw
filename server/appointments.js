@@ -34,7 +34,10 @@ export const assertCanBook = (user) => {
 
 const loadCounsellor = async (doctorId) => {
   const snap = await adminDb().doc(`userProfiles/${doctorId}`).get();
-  if (!snap.exists || snap.get('role') !== 'doctor') throw new BookingError('Counsellor not found', 404, 'DOCTOR_NOT_FOUND');
+  // Step 3.8: a counsellor waiting for approval can't be seen or booked
+  if (!snap.exists || snap.get('role') !== 'doctor' || snap.get('approvalStatus') !== 'approved') {
+    throw new BookingError('Counsellor not found', 404, 'DOCTOR_NOT_FOUND');
+  }
   return snap.data();
 };
 

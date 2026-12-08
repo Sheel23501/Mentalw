@@ -50,9 +50,9 @@ export const freeSlots = async (doctorId, from, to) => {
   return { availability, slots: generateSlots(availability, from, to, busy) };
 };
 
-/** Approved counsellors' ids (doctors only; pending ones are excluded from step 3.8). */
+/** Approved counsellors' ids (step 3.8: pending counsellors are left out). */
 export const listCounsellorIds = async () => {
-  const snap = await adminDb().collection('userProfiles').where('role', '==', 'doctor').get();
+  const snap = await adminDb().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').get();
   return snap.docs.map((d) => d.id);
 };
 

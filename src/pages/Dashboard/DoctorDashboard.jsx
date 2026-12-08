@@ -25,6 +25,7 @@ import { useSocket } from '../../contexts/SocketContext';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import NotificationBell from '../../components/dashboard/NotificationBell';
+import CounsellorVerification from '../../components/dashboard/CounsellorVerification.jsx';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const Sidebar = ({ activeTab, setActiveTab, doctorName, doctorPhoto, onLogout }) => {
@@ -806,7 +807,7 @@ const ProfileTab = ({ currentUser }) => {
 
 // ─── Main DoctorDashboard ────────────────────────────────────────────────────
 const DoctorDashboard = () => {
-  const { currentUser, logout } = useAuth();
+  const { currentUser, logout, roleStatus, refreshRoleStatus } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1208,6 +1209,10 @@ const DoctorDashboard = () => {
 
         {/* Tab content */}
         <div style={{ padding: '32px 40px' }}>
+          {/* Step 3.8: hidden from patients until an admin approves the uploaded credentials */}
+          {roleStatus !== 'approved' && (
+            <CounsellorVerification userId={currentUser?.uid} onCheckAgain={refreshRoleStatus} />
+          )}
           {activeTab === 'overview' && <RiskAlerts doctorId={currentUser?.uid} />}
           {activeTab === 'overview' && (
             <OverviewTab

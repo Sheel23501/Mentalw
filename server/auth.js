@@ -24,6 +24,8 @@ const userFromDecoded = (decoded) => ({
   role: decoded.role || null,
   emailVerified: decoded.email_verified === true,
   signInProvider: decoded.firebase?.sign_in_provider || null,
+  // Step 3.8: counsellors are pending until an admin approves them
+  status: decoded.status || null,
 });
 
 const authFailure = (err) => {

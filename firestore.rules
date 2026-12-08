@@ -37,15 +37,18 @@ service cloud.firestore {
     function scoreFields() { return ['emotion', 'emotionScore', 'risk', 'keywords_hit', 'riskReason', 'emotionModel', 'scoredAt']; }
 
     // ---------- profiles ----------
+    function approvedCounsellor() { return resource.data.role == 'doctor' && resource.data.get('approvalStatus', '') == 'approved'; }
     match /userProfiles/{userId} {
       // Own profile; any signed-in user may see doctors (doctor list); doctors may see
       // patients (All Patients tab, kept by team decision); admins see all.
+      // Step 3.8: a counsellor is visible to others only once approved (approvalStatus is
+      // server-written), so doctor-list queries must filter on approvalStatus == 'approved'.
       allow get: if isOwner(userId)
         || isAdmin()
-        || (signedIn() && resource.data.role == 'doctor')
+        || (signedIn() && approvedCounsellor())
         || (isDoctor() && resource.data.role == 'patient');
       allow list: if isAdmin()
-        || (signedIn() && resource.data.role == 'doctor')
+        || (signedIn() && approvedCounsellor())
         || (isDoctor() && resource.data.role == 'patient');
 
       allow create: if isOwner(userId)
@@ -175,6 +178,23 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       allow read: if (signedIn() && (resource.data.patientId == uid() || (isDoctor() && resource.data.doctorId == uid()))) || isAdmin();
       allow write: if false;
+    }
+
+    // ---------- counsellor verification (step 3.8) ----------
+    // counsellorVerification/{doctorId}: the list of credential files the counsellor uploaded to
+    // Storage (credentials/{uid}/...). The counsellor adds files; the decision is server-written
+    // (scripts/approve-counsellor.js now, the admin screen in 5.3).
+    match /counsellorVerification/{doctorId} {
+      function verificationOk() {
+        let d = request.resource.data;
+        return d.files is list && d.files.size() <= 10 && d.submittedAt is string;
+      }
+      allow read: if (isDoctor() && isOwner(doctorId)) || isAdmin();
+      allow create: if isDoctor() && isOwner(doctorId)
+        && request.resource.data.keys().hasOnly(['files', 'submittedAt']) && verificationOk();
+      allow update: if isDoctor() && isOwner(doctorId)
+        && changedKeys().hasOnly(['files', 'submittedAt']) && verificationOk();
+      allow delete: if false;
     }
 
     // ---------- self-assessment ----------

@@ -125,10 +125,19 @@ describe('userProfiles', () => {
     await assertFails(doctorA().doc(`userProfiles/${PATIENT_A}`).set({ bio: 'x' }, { merge: true }));
   });
 
-  test('doctor list is readable by any signed-in user', async () => {
-    await assertSucceeds(patientA().collection('userProfiles').where('role', '==', 'doctor').get());
-    await assertSucceeds(patientA().doc(`userProfiles/${DOCTOR_A}`).get());
-    await assertFails(signedOut().collection('userProfiles').where('role', '==', 'doctor').get());
+  test('approved counsellors are readable by any signed-in user (step 3.8)', async () => {
+    await assertSucceeds(patientA().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').get());
+    await assertSucceeds(patientA().doc(`userProfiles/${DOCTOR_B}`).get());
+    await assertFails(signedOut().collection('userProfiles').where('role', '==', 'doctor').where('approvalStatus', '==', 'approved').get());
+  });
+
+  test('pending counsellors are hidden from everyone but themselves and admins (step 3.8)', async () => {
+    await assertFails(patientA().doc(`userProfiles/${DOCTOR_A}`).get());
+    await assertFails(patientA().collection('userProfiles').where('role', '==', 'doctor').get()); // must filter on approval
+    await assertFails(doctorB().doc(`userProfiles/${DOCTOR_A}`).get());
+    await assertSucceeds(doctorA().doc(`userProfiles/${DOCTOR_A}`).get());
+    await assertSucceeds(admin().doc(`userProfiles/${DOCTOR_A}`).get());
+    await assertSucceeds(admin().collection('userProfiles').where('role', '==', 'doctor').get());
   });
 
   test('patients are readable by doctors only', async () => {
@@ -258,6 +267,25 @@ describe('reviews and ratings (step 3.7)', () => {
     await assertFails(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ ratingCount: 100, ratingSum: 500 }));
     await assertFails(patientA().doc(`userProfiles/${DOCTOR_B}`).update({ rating: 1 }));
     await assertSucceeds(doctorB().doc(`userProfiles/${DOCTOR_B}`).update({ bio: 'Hello' }));
+  });
+});
+
+describe('counsellor verification (step 3.8)', () => {
+  const file = { path: `credentials/${DOCTOR_A}/1-licence.pdf`, name: 'licence.pdf', contentType: 'application/pdf', size: 10, uploadedAt: '2026-12-08T10:00:00Z' };
+  test('a counsellor records their own uploads; admins can read them', async () => {
+    await assertSucceeds(doctorA().doc(`counsellorVerification/${DOCTOR_A}`).set({ files: [file], submittedAt: file.uploadedAt }));
+    await assertSucceeds(doctorA().doc(`counsellorVerification/${DOCTOR_A}`).get());
+    await assertSucceeds(admin().doc(`counsellorVerification/${DOCTOR_A}`).get());
+    await assertFails(doctorB().doc(`counsellorVerification/${DOCTOR_A}`).get());
+    await assertFails(patientA().doc(`counsellorVerification/${DOCTOR_A}`).get());
+    await assertFails(doctorB().doc(`counsellorVerification/${DOCTOR_A}`).set({ files: [], submittedAt: 'x' }));
+    await assertFails(patientA().doc(`counsellorVerification/${PATIENT_A}`).set({ files: [], submittedAt: 'x' }));
+  });
+  test('a counsellor cannot write the decision', async () => {
+    await assertFails(doctorA().doc(`counsellorVerification/${DOCTOR_A}`).set({ files: [file], submittedAt: 'x', decision: 'approved' }));
+    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc(`counsellorVerification/${DOCTOR_A}`).set({ files: [file], submittedAt: 'x', decision: 'pending' }));
+    await assertFails(doctorA().doc(`counsellorVerification/${DOCTOR_A}`).update({ decision: 'approved' }));
+    await assertSucceeds(doctorA().doc(`counsellorVerification/${DOCTOR_A}`).update({ files: [file, file], submittedAt: 'y' }));
   });
 });
 

@@ -16,9 +16,10 @@ npm run dev        # Vite on http://localhost:5173, proxies /api -> :4000
 npm run server     # node server.js on :4000 (Socket.IO + API)
 npm run build      # production build to dist/
 npm run lint       # eslint (baseline counts in NOTES.md)
-npm run emulators  # Firebase Auth + Firestore emulators (project demo-trucare; needs firebase-tools + Java)
+npm run emulators  # Firebase Auth + Firestore + Storage emulators (project demo-trucare; needs firebase-tools + Java)
 npm run make-admin -- <email>        # give a user role admin (needs service account or emulators)
 npm run backfill-claims [-- --apply] # copy pre-1.6 profile roles into claims (dry run by default)
+npm run approve-counsellor -- --list | <email> [--pending]  # temporary counsellor approval (3.8; admin screen in 5.3)
 npm run test:rules # Firestore rules tests on the emulator (tests/rules.test.js, node:test)
 npm run test:unit  # pure unit tests (tests/*.unit.test.js), no emulator
 # emotion service (venv outside iCloud-synced folders, see emotion_service/README.md)
@@ -27,13 +28,13 @@ cd emotion_service && ~/.venvs/trucare-emotion/bin/python app.py   # http://127.
 Env vars go in `.env` / `.env.local` (git-ignored). Template: `.env.example` (step 0.3).
 
 ## Roles (step 1.6)
-Role = Auth custom claim `role` (`patient` | `doctor` (+ `status: pending|approved`) | `admin`), set only server-side (`server/roles.js`, `POST /api/auth/register`, `scripts/`). The client reads it via `src/services/roles.js` → `AuthContext` `userRole`. `userProfiles/{uid}.role` is a copy for queries; never use it for access. The role value for counsellors stays `doctor`.
+Role = Auth custom claim `role` (`patient` | `doctor` (+ `status: pending|approved`) | `admin`), set only server-side (`server/roles.js`, `POST /api/auth/register`, `scripts/`). The client reads it via `src/services/roles.js` → `AuthContext` `userRole`. `userProfiles/{uid}.role` is a copy for queries; never use it for access. The role value for counsellors stays `doctor`. Counsellors are `pending` until approved (3.8); only `approvalStatus == 'approved'` counsellor profiles are readable by others, so doctor-list queries must filter on it.
 
 ## Firestore rules (step 1.7)
 `firestore.rules`, loaded by the emulator via `firebase.json`. Rules are not filters: every query must constrain to what the user may read (e.g. chat reports by `patientId` **and** `doctorId`). Clients can't write `role`, `approvalStatus`, `roleUpdatedAt`. When adding a collection or query, add its rule and a test in `tests/rules.test.js`, then run `npm run test:rules`.
 
 ## Firestore collections in use
-`userProfiles/{uid}` (+ `moods/{date}`, `emotionScores/{id}` server-only since 2.4), `scheduledChats`, `chats/{doctorId_patientId}/messages`, `chat_reports`, `alerts` (server-written, step 2.5), `mental_health_test_results`, `users/{doctorId}/patients/{patientId}/notes/{sessionId}`, `counsellors/{doctorId}/availability/weekly` (3.3), `slotLocks/{doctorId}_{startMs}` (server-only, 3.5), `notifications` (server-written reminders, 3.6), `reviews/{appointmentId}` (server-written, 3.7; counsellor average in profile `rating`/`ratingCount`/`ratingSum`). Never rename or move these; add fields and new collections instead.
+`userProfiles/{uid}` (+ `moods/{date}`, `emotionScores/{id}` server-only since 2.4), `scheduledChats`, `chats/{doctorId_patientId}/messages`, `chat_reports`, `alerts` (server-written, step 2.5), `mental_health_test_results`, `users/{doctorId}/patients/{patientId}/notes/{sessionId}`, `counsellors/{doctorId}/availability/weekly` (3.3), `slotLocks/{doctorId}_{startMs}` (server-only, 3.5), `notifications` (server-written reminders, 3.6), `reviews/{appointmentId}` (server-written, 3.7; counsellor average in profile `rating`/`ratingCount`/`ratingSum`), `counsellorVerification/{doctorId}` (3.8, list of credential files in Storage `credentials/{uid}/`). Never rename or move these; add fields and new collections instead.
 
 ## Rules
 - **Never commit secrets.** No real keys in code, no `.env` files in git, no secrets in logs. Keys found in history must be rotated.

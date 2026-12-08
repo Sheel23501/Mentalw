@@ -14,7 +14,7 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
   const [userRole, setUserRole] = useState(null);
-  const [roleStatus, setRoleStatus] = useState(null); // doctors: 'pending' | 'approved' (not enforced yet)
+  const [roleStatus, setRoleStatus] = useState(null); // doctors: 'pending' | 'approved' (step 3.8)
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -45,6 +45,15 @@ export const AuthProvider = ({ children }) => {
     return unsubscribe;
   }, []);
 
+  // Step 3.8: after an admin approves a counsellor, fetch fresh claims without signing out
+  const refreshRoleStatus = async () => {
+    if (!auth.currentUser) return null;
+    await auth.currentUser.getIdToken(true);
+    const { claims } = await auth.currentUser.getIdTokenResult();
+    setRoleStatus(claims.status || null);
+    return claims.status || null;
+  };
+
   const logout = () => {
     return signOut(auth);
   };
@@ -53,6 +62,7 @@ export const AuthProvider = ({ children }) => {
     currentUser,
     userRole,
     roleStatus,
+    refreshRoleStatus,
     logout,
   };
 

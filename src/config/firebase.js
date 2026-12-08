@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
+import { getStorage, connectStorageEmulator } from 'firebase/storage';
 // import { getAnalytics } from "firebase/analytics"; // Analytics import from previous config
 
 // Config is read from Vite env vars (see .env.example). The web apiKey is not a
@@ -39,7 +39,8 @@ export const storage = getStorage(app);
 if (useEmulators) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
-  console.info('[TruCare] Using local Firebase emulators (auth :9099, firestore :8080)');
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+  console.info('[TruCare] Using local Firebase emulators (auth :9099, firestore :8080, storage :9199)');
 }
 // const analytics = getAnalytics(app); // Analytics initialization from previous config
 

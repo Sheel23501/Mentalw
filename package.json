@@ -12,7 +12,8 @@
     "emulators": "firebase emulators:start --project demo-trucare",
     "make-admin": "node scripts/make-admin.js",
     "backfill-claims": "node scripts/backfill-claims.js",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-trucare \"node --test tests/rules.test.js\"",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-trucare \"node --test tests/rules.test.js tests/storage.rules.test.js\"",
+    "approve-counsellor": "node scripts/approve-counsellor.js",
     "test:unit": "node --test tests/*.unit.test.js"
   },
   "dependencies": {

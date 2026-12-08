@@ -25,8 +25,10 @@ export const saveUserProfile = async (user) => {
 // isEmailRoleConflict was removed in step 1.7: the check now runs on the server
 // (POST /api/auth/register), because the rules no longer allow searching other profiles.
 
+// Approved counsellors only (step 3.8): pending ones are hidden from patients, and the rules
+// refuse a doctor-list query that doesn't filter on approvalStatus.
 export const getAllDoctors = async () => {
-  const q = query(collection(db, 'userProfiles'), where('role', '==', 'doctor'));
+  const q = query(collection(db, 'userProfiles'), where('role', '==', 'doctor'), where('approvalStatus', '==', 'approved'));
   const querySnapshot = await getDocs(q);
   return querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 };
