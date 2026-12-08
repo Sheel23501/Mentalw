@@ -16,6 +16,7 @@ import {
   updateAppointmentStatus
 } from '../../services/firestore';
 import SessionNotes from '../../components/dashboard/SessionNotes.jsx';
+import RiskAlerts from '../../components/dashboard/RiskAlerts.jsx';
 import VideoCallModal from '../../components/dashboard/VideoCallModal.jsx';
 import { analyzeChatSession } from '../../services/gemini.js';
 import { useSocket } from '../../contexts/SocketContext';
@@ -1118,6 +1119,7 @@ const DoctorDashboard = () => {
 
         {/* Tab content */}
         <div style={{ padding: '32px 40px' }}>
+          {activeTab === 'overview' && <RiskAlerts doctorId={currentUser?.uid} />}
           {activeTab === 'overview' && (
             <OverviewTab
               patients={patients} loading={loading}

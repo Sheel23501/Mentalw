@@ -70,6 +70,8 @@ beforeEach(async () => {
     await db.doc(`chats/${APPT}`).set({ participants: [DOCTOR_A, PATIENT_A] });
 
     await db.doc('chat_reports/r1').set({ doctorId: DOCTOR_A, patientId: PATIENT_A, messages: [] });
+    await db.doc('alerts/al1').set({ patientId: PATIENT_A, doctorId: DOCTOR_A, level: 'high', status: 'open', count: 1 });
+    await db.doc('alerts/al2').set({ patientId: PATIENT_B, doctorId: null, level: 'high', status: 'open', count: 1 });
 
     await db.doc(`users/${DOCTOR_A}/patients/${PATIENT_A}/notes/s1`).set({ note: 'private note' });
     await db.doc(`users/${PATIENT_A}/testResults/t1`).set({ score: 3, timestamp: 1 });
@@ -176,6 +178,39 @@ describe('emotion scores (step 2.4)', () => {
     await assertFails(patientA().collection(`chats/${CHAT_AB}/messages`).add({ senderId: PATIENT_A, text: 'x', risk: 'low' }));
     await assertFails(patientA().collection(`chats/${CHAT_AB}/messages`).add({ senderId: PATIENT_A, text: 'x', scoredAt: 1 }));
     await assertSucceeds(patientA().collection(`chats/${CHAT_AB}/messages`).add({ senderId: PATIENT_A, text: 'x' }));
+  });
+});
+
+describe('risk alerts (step 2.5)', () => {
+  test("readable by the patient's counsellor and admins only, never by the patient", async () => {
+    await assertSucceeds(doctorA().doc('alerts/al1').get());
+    await assertSucceeds(doctorA().collection('alerts').where('doctorId', '==', DOCTOR_A).where('status', '==', 'open').get());
+    await assertSucceeds(admin().collection('alerts').get());
+    await assertFails(doctorB().doc('alerts/al1').get());
+    await assertFails(doctorB().collection('alerts').where('status', '==', 'open').get());
+    await assertFails(patientA().doc('alerts/al1').get());
+    await assertFails(patientA().collection('alerts').where('patientId', '==', PATIENT_A).get());
+  });
+
+  test('an alert with no counsellor is for admins only', async () => {
+    await assertFails(doctorA().doc('alerts/al2').get());
+    await assertSucceeds(admin().doc('alerts/al2').get());
+  });
+
+  test('the counsellor marks it contacted, and changes nothing else', async () => {
+    await assertSucceeds(doctorA().doc('alerts/al1').update({ status: 'contacted', contactedAt: 1, contactedBy: DOCTOR_A, updatedAt: 1 }));
+    await assertFails(doctorA().doc('alerts/al1').update({ level: 'low' }));
+    await assertFails(doctorA().doc('alerts/al1').update({ doctorId: DOCTOR_B }));
+    await assertFails(doctorA().doc('alerts/al1').update({ status: 'deleted' }));
+    await assertFails(doctorB().doc('alerts/al1').update({ status: 'contacted' }));
+    await assertFails(patientA().doc('alerts/al1').update({ status: 'resolved' }));
+  });
+
+  test('no client creates or deletes alerts', async () => {
+    await assertFails(patientA().collection('alerts').add({ patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'open' }));
+    await assertFails(doctorA().collection('alerts').add({ patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'open' }));
+    await assertFails(doctorA().doc('alerts/al1').delete());
+    await assertFails(admin().doc('alerts/al1').delete());
   });
 });
 

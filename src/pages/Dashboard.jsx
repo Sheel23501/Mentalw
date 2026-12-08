@@ -9,6 +9,7 @@ import AITherapistChat from '../components/dashboard/AITherapistChat.jsx';
 import MentalHealthTest from './Dashboard/MentalHealthTest.jsx';
 import { useSocket } from '../contexts/SocketContext';
 import { scoreChatMessage } from '../services/emotion';
+import CrisisBanner from '../components/dashboard/CrisisBanner.jsx';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, onLogout }) => {
@@ -722,6 +723,7 @@ const Dashboard = () => {
   const [scheduleReason, setScheduleReason] = useState('');
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState('');
+  const [showCrisis, setShowCrisis] = useState(false); // helplines after a high-risk message (step 2.5)
   const [chatLoading, setChatLoading] = useState(false);
   const [chatListener, setChatListener] = useState(null);
   const [scheduledChats, setScheduledChats] = useState([]);
@@ -872,6 +874,7 @@ const Dashboard = () => {
       });
       // Step 2.4: emotion + risk saved on the message by the server; never blocks the chat
       scoreChatMessage(chatId, messageId)
+        .then((score) => { if (score.crisis) setShowCrisis(true); })
         .catch((err) => console.warn('Message not scored:', err.message));
     } catch (error) {
       console.error("Error sending message:", error);
@@ -1075,6 +1078,7 @@ const Dashboard = () => {
                   </button>
                 </div>
               </div>
+              {showCrisis && <CrisisBanner onClose={() => setShowCrisis(false)} />}
               {/* Chat Body */}
               <div ref={chatBodyRef} className="flex-1 overflow-y-auto px-4 py-6 flex flex-col space-y-4 pb-24">
                 {chatLoading ? (

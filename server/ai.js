@@ -280,7 +280,7 @@ export const detectEmotion = async (text) => {
  * @param {Array<{role:'user'|'assistant', content:string}>} messages
  * @param {{ skipEmotionAnalysis?: boolean, riskCheck?: Promise<object|null> }} options
  * @returns {Promise<{response, emotion, sentiment, stress_score, risk_level, needs_escalation, tip, escalated,
- *   risk, risk_source, emotion_top, keywords_hit, crisis, score_saved}>}
+ *   risk, risk_source, emotion_top, keywords_hit, crisis, score_saved, rolling_risk}>}
  */
 export const chatWithCompanion = async (messages, options = {}) => {
   const lastMessage = messages[messages.length - 1];
@@ -366,6 +366,7 @@ ${stress_score >= 7 ? '- They\'re really struggling. Extra love, extra care, ext
     emotion_top: scored?.fields?.emotion ? { label: scored.fields.emotion, score: scored.fields.emotionScore } : null,
     keywords_hit: scored?.fields?.keywords_hit || [],
     score_saved: Boolean(scored?.saved),
+    rolling_risk: scored?.rolling ?? null,
   };
 };
 

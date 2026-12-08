@@ -4,10 +4,13 @@
 //   - counsellor chat: fields added to chats/{chatId}/messages/{messageId}
 //   - every scored message (both chats): userProfiles/{uid}/emotionScores/{id}, without the
 //     message text (AI chat messages are not stored anywhere; team decision, step 2.4)
+//   - step 2.5: each score carries the rolling risk of the user's last 5 scores, and a high-risk
+//     message raises an alert for the user's counsellor (server/riskAlerts.js)
 
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, adminApisAvailable } from './firebaseAdmin.js';
 import { analyzeText, EmotionServiceError, MAX_TEXT_CHARS } from './emotion.js';
+import { ROLLING_WINDOW, rollingRisk, raiseAlert, findCounsellor, chatCounsellor } from './riskAlerts.js';
 
 export class ScoreError extends Error {
   constructor(message, status = 400, code = 'SCORE_FAILED') {
@@ -39,13 +42,39 @@ export const scoreFields = (result) => ({
   emotionModel: result.model || null,
 });
 
-/** Add a score to userProfiles/{uid}/emotionScores. Returns the new id. */
+/**
+ * Add a score to userProfiles/{uid}/emotionScores with the rolling risk over the user's last
+ * 5 scores (this one included). Returns { scoreId, rolling, recent } (recent: newest-first risks).
+ */
 export const recordScore = async (uid, source, fields, extra = {}) => {
-  const ref = await adminDb()
-    .collection('userProfiles').doc(uid)
-    .collection('emotionScores')
-    .add({ source, ...fields, ...extra, createdAt: FieldValue.serverTimestamp() });
-  return ref.id;
+  const scores = adminDb().collection('userProfiles').doc(uid).collection('emotionScores');
+  const previous = await scores.orderBy('createdAt', 'desc').limit(ROLLING_WINDOW - 1).get();
+  const recent = [fields.risk, ...previous.docs.map((d) => d.get('risk'))];
+  const rolling = rollingRisk(recent);
+  const ref = await scores.add({ source, ...fields, ...extra, rolling, createdAt: FieldValue.serverTimestamp() });
+  return { scoreId: ref.id, rolling, recent };
+};
+
+/**
+ * Save a score and, if the message is high risk, alert the user's counsellor. Alert failures
+ * are logged, never thrown: the score is already saved and the user still gets their answer.
+ * @param {{ doctorId?: string|null, chatId?: string, messageId?: string }} context doctorId
+ *   undefined = look up the counsellor from the user's appointments
+ */
+const saveScoreAndAlert = async (uid, source, fields, context = {}) => {
+  const { chatId, messageId } = context;
+  const extra = chatId ? { chatId, messageId } : {};
+  const { scoreId, rolling, recent } = await recordScore(uid, source, fields, extra);
+  let alert = null;
+  if (fields.risk === 'high') {
+    try {
+      const doctorId = context.doctorId !== undefined ? context.doctorId : await findCounsellor(uid);
+      alert = await raiseAlert({ patientId: uid, doctorId, source, fields, rolling, recent, scoreId, chatId, messageId });
+    } catch (err) {
+      console.error('Could not raise risk alert:', err?.message || err);
+    }
+  }
+  return { scoreId, rolling, alert };
 };
 
 const scoreText = (text) => analyzeText(text.slice(0, MAX_TEXT_CHARS)); // long messages: first 2000 chars
@@ -72,7 +101,7 @@ export const scoreChatMessage = async (uid, chatId, messageId) => {
   if (msg.risk) {
     const fields = { emotion: msg.emotion ?? null, emotionScore: msg.emotionScore ?? null, risk: msg.risk,
       keywords_hit: msg.keywords_hit || [], riskReason: msg.riskReason || '', emotionModel: msg.emotionModel || null };
-    return { fields, result: null, alreadyScored: true, chat };
+    return { fields, result: null, alreadyScored: true, chat, rolling: null, alert: null };
   }
   const text = typeof msg.text === 'string' ? msg.text.trim() : '';
   if (!text) throw new ScoreError('Message has no text to score', 400, 'INVALID_TEXT');
@@ -80,14 +109,15 @@ export const scoreChatMessage = async (uid, chatId, messageId) => {
   const result = await scoreText(text);
   const fields = scoreFields(result);
   await msgRef.update({ ...fields, scoredAt: FieldValue.serverTimestamp() });
-  const scoreId = await recordScore(uid, 'counsellor_chat', fields, { chatId, messageId });
-  return { fields, result, alreadyScored: false, chat, scoreId };
+  const { scoreId, rolling, alert } = await saveScoreAndAlert(uid, 'counsellor_chat', fields,
+    { chatId, messageId, doctorId: chatCounsellor(chat, uid) });
+  return { fields, result, alreadyScored: false, chat, scoreId, rolling, alert };
 };
 
 /**
  * Score an AI-companion message and save the score (no text). Never throws: resolves to
  * null when the emotion service can't score, so the chat reply is never blocked by it.
- * @returns {Promise<{ fields, result, saved, scoreId } | null>}
+ * @returns {Promise<{ fields, result, saved, scoreId, rolling, alert } | null>}
  */
 export const scoreAiMessage = async (uid, text) => {
   let result;
@@ -102,13 +132,13 @@ export const scoreAiMessage = async (uid, text) => {
     return null;
   }
   const fields = scoreFields(result);
-  let scoreId = null;
+  let saved = { scoreId: null, rolling: null, alert: null };
   if (canSaveScores()) {
     try {
-      scoreId = await recordScore(uid, 'ai_chat', fields);
+      saved = await saveScoreAndAlert(uid, 'ai_chat', fields);
     } catch (err) {
       console.error('Could not save AI chat score:', err?.message || err);
     }
   }
-  return { fields, result, saved: Boolean(scoreId), scoreId };
+  return { fields, result, saved: Boolean(saved.scoreId), ...saved };
 };

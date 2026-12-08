@@ -108,6 +108,21 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ---------- risk alerts (step 2.5) ----------
+    // Raised by the server when a patient's message is high risk. Readable by the counsellor
+    // it is for and admins (doctorId null = no counsellor yet: admins only). They may only
+    // mark it contacted or resolved; nobody creates or deletes alerts from a client.
+    match /alerts/{alertId} {
+      function alertHandler() {
+        return (isDoctor() && resource.data.doctorId == uid()) || isAdmin();
+      }
+      allow read: if alertHandler();
+      allow update: if alertHandler()
+        && changedKeys().hasOnly(['status', 'contactedAt', 'contactedBy', 'updatedAt'])
+        && request.resource.data.status in ['open', 'contacted', 'resolved'];
+      allow create, delete: if false;
+    }
+
     // ---------- self-assessment ----------
     match /mental_health_tests/{testId} {
       allow read: if (signedIn() && resource.data.userId == uid()) || isAdmin();

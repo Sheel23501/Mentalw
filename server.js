@@ -666,7 +666,9 @@ httpServer.listen(PORT, () => {
  * Step 2.4, counsellor chat: Body { chatId, messageId } instead of text. The server reads the
  * caller's own message, scores it and saves { emotion, emotionScore, risk, keywords_hit,
  * riskReason, scoredAt } on it, plus a record in userProfiles/{uid}/emotionScores.
- * Response: { success, saved: true, alreadyScored, emotion, emotionScore, risk, keywords_hit, risk_reason }
+ * Response: { success, saved: true, alreadyScored, emotion, emotionScore, risk, keywords_hit, risk_reason,
+ *             rolling_risk, crisis }   (step 2.5: crisis = this message is high risk; the
+ *             patient's counsellor gets an alerts/{id} doc)
  * 404 NOT_FOUND unless it's the caller's message, 503 SCORING_UNAVAILABLE without admin access.
  */
 const isDocId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200 && !v.includes('/');
@@ -677,8 +679,9 @@ const scoreStoredMessage = async (req, res) => {
     return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'chatId and messageId must be document ids' });
   }
   try {
-    const { fields, alreadyScored } = await scoreChatMessage(req.user.uid, chatId, messageId);
-    return res.json({ success: true, saved: true, alreadyScored, ...fields, risk_reason: fields.riskReason });
+    const { fields, alreadyScored, rolling } = await scoreChatMessage(req.user.uid, chatId, messageId);
+    return res.json({ success: true, saved: true, alreadyScored, ...fields, risk_reason: fields.riskReason,
+      rolling_risk: rolling, crisis: fields.risk === 'high' });
   } catch (err) {
     if (err instanceof ScoreError || err instanceof EmotionServiceError) {
       if (err.status >= 500) console.warn('emotion scoring:', err.message);
@@ -714,7 +717,8 @@ app.post('/api/emotion/text', async (req, res) => {
  * Body: { messages: [{ role: 'user'|'assistant', content }], options?: { skipEmotionAnalysis } }
  * Companion reply from Gemini (server/ai.js). Risk comes from the emotion service (step 2.4):
  * response adds risk (low|medium|high|null), risk_source (emotion_service|gemini_fallback|null),
- * emotion_top, keywords_hit, crisis, score_saved.
+ * emotion_top, keywords_hit, crisis, score_saved, rolling_risk (step 2.5; a high-risk message also
+ * raises an alert for the user's counsellor).
  */
 const MAX_AI_MESSAGES = 60;
 const MAX_AI_CHARS = 4000;

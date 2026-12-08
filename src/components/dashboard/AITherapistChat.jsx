@@ -4,6 +4,7 @@ import { BsRobot } from 'react-icons/bs';
 import { FaHeart } from 'react-icons/fa';
 import { getGeminiResponse, resetConversationTracking } from '../../services/gemini';
 import { useVoiceAssistant } from '../../utils/useVoiceAssistant';
+import CrisisBanner from './CrisisBanner.jsx';
 
 // Helper to get emoji for emotion
 const getEmotionEmoji = (emotion) => {
@@ -43,6 +44,8 @@ const AITherapistChat = ({ autoOpen = false }) => {
   const [textEmotion, setTextEmotion] = useState(null);
   // Risk of the latest message from the emotion service (step 2.4): 'low' | 'medium' | 'high'
   const [riskLevel, setRiskLevel] = useState(null);
+  // Crisis banner with helplines when a message is high risk (step 2.5)
+  const [showCrisis, setShowCrisis] = useState(false);
   const [currentTip, setCurrentTip] = useState(null);
 
   // Voice assistant hook
@@ -137,6 +140,9 @@ const AITherapistChat = ({ autoOpen = false }) => {
       }
       if (risk) {
         setRiskLevel(risk);
+      }
+      if (typeof result === 'object' && result.crisis) {
+        setShowCrisis(true);
       }
       if (tip) {
         setCurrentTip(tip);
@@ -363,6 +369,8 @@ const AITherapistChat = ({ autoOpen = false }) => {
           </div>
         </div>
       )}
+
+      {showCrisis && <CrisisBanner onClose={() => setShowCrisis(false)} />}
 
       {/* Current Wellness Tip */}
       {currentTip && messages.length > 1 && (

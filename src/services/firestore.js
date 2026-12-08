@@ -1,6 +1,6 @@
 import { db } from '../config/firebase';
 import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
-import { collection, query, where, getDocs, addDoc, onSnapshot, orderBy, increment } from 'firebase/firestore';
+import { collection, query, where, getDocs, addDoc, onSnapshot, orderBy, increment, serverTimestamp } from 'firebase/firestore';
 
 // Role is not written here: the server sets it (claims + profile copy) in step 1.6.
 export const saveUserProfile = async (user) => {
@@ -224,6 +224,26 @@ export const listenForAppointmentsForDoctor = (doctorId, callback) => {
 export const updateAppointmentStatus = async (appointmentId, status) => {
   const appointmentRef = doc(db, 'scheduledChats', appointmentId);
   await updateDoc(appointmentRef, { status, updatedAt: new Date().toISOString() });
+};
+
+// ---------- risk alerts (step 2.5) ----------
+// Written by the server when a patient's message is high risk; the counsellor only reads
+// them and marks them contacted (firestore.rules).
+
+/** Open alerts for this counsellor, newest first. Returns the unsubscribe function. */
+export const listenForOpenAlerts = (doctorId, callback, onError) => {
+  const q = query(collection(db, 'alerts'), where('doctorId', '==', doctorId), where('status', '==', 'open'));
+  return onSnapshot(q, (snapshot) => {
+    const alerts = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+    alerts.sort((a, b) => (b.lastAt?.toMillis?.() ?? 0) - (a.lastAt?.toMillis?.() ?? 0));
+    callback(alerts);
+  }, onError);
+};
+
+export const markAlertContacted = async (alertId, doctorId) => {
+  await updateDoc(doc(db, 'alerts', alertId), {
+    status: 'contacted', contactedAt: serverTimestamp(), contactedBy: doctorId, updatedAt: serverTimestamp(),
+  });
 };
 
 // Save or update today's mood for a user
