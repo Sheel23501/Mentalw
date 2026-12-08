@@ -127,7 +127,7 @@ const Approvals = () => {
   );
 };
 
-const ROLES = ['patient', 'doctor', 'admin'];
+const ROLES = ['patient', 'doctor', 'admin', 'org_admin'];
 const Users = () => {
   const { currentUser } = useAuth();
   const [rows, setRows] = useState(null);

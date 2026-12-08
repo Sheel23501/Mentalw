@@ -6,13 +6,14 @@
 // Claims:   { role: 'patient' }
 //           { role: 'doctor', status: 'pending' | 'approved' }
 //           { role: 'admin' }                      (only via scripts/make-admin.js)
+//           { role: 'org_admin' }                  (step 5.4: institution admin for their orgId)
 //           + orgId (step 5.1, server/orgs.js): the user's organisation, by invite code or email domain
 // Profile:  role, and for doctors approvalStatus (same value as the status claim)
 
 import { adminAuth, adminDb, adminApisAvailable } from './firebaseAdmin.js';
 
 export const SELF_SERVICE_ROLES = ['patient', 'doctor'];
-export const ALL_ROLES = ['patient', 'doctor', 'admin'];
+export const ALL_ROLES = ['patient', 'doctor', 'admin', 'org_admin']; // org_admin: institution admin (step 5.4)
 const PROFILES = 'userProfiles';
 
 export class RoleError extends Error {

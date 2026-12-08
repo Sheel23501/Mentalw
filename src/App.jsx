@@ -14,6 +14,7 @@ import ChatPage from './pages/Dashboard/ChatPage.jsx';
 import MentalHealthTest from './pages/Dashboard/MentalHealthTest.jsx';
 import AIChat from './pages/AIChat.jsx';
 import AdminPanel from './pages/AdminPanel.jsx';
+import OrgAdminPanel from './pages/OrgAdminPanel.jsx';
 
 // Basic placeholder components to avoid errors for now
 const Login = () => <div>Login Page</div>;
@@ -38,6 +39,9 @@ const ProtectedRoute = ({ children, requiredRole }) => {
     }
     if (userRole === 'admin') {
       return <Navigate to="/admin" replace />;
+    }
+    if (userRole === 'org_admin') {
+      return <Navigate to="/org" replace />;
     }
     return <Navigate to="/" replace />;
   }
@@ -110,6 +114,16 @@ function App() {
                 element={
                   <ProtectedRoute requiredRole="admin">
                     <AdminPanel />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Institution admin view (step 5.4) */}
+              <Route
+                path="/org"
+                element={
+                  <ProtectedRoute requiredRole="org_admin">
+                    <OrgAdminPanel />
                   </ProtectedRoute>
                 }
               />

@@ -14,6 +14,7 @@ import { chatWithCompanion, analyzeChatSession, isConfigured as isGeminiConfigur
 import { isChatId, saveExchange } from './server/aiChats.js';
 import { startHandoff, HANDOFF_REASONS } from './server/handoff.js';
 import * as admin from './server/admin.js';
+import * as orgAdmin from './server/orgAdmin.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import cron from 'node-cron';
 
@@ -680,6 +681,7 @@ httpServer.listen(PORT, () => {
   console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
   console.log('  POST /api/handoff - Talk to a human: counsellor, earliest slot, alert');
   console.log('  GET/POST /api/admin/* - Platform admin panel (admins only, step 5.3)');
+  console.log('  GET/POST /api/org/* - Institution admin view (org admins only, step 5.4)');
   console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
   console.log('  POST /api/hf/chat - Hugging Face Router (OpenAI-compatible) chat completions');
   console.log(`🔐 ${describeAuth()}; all /api routes and sockets require a Firebase ID token`);
@@ -782,6 +784,36 @@ const asBool = (v) => v === true || v === 'true' || v === 1 || v === '1';
  *   GET  /api/admin/reviews                         reviews (for moderation)
  *   POST /api/admin/reviews/:id/hide                hide a review and correct the average
  */
+// Step 5.4: institution-admin routes, for role 'org_admin', scoped to their own org.
+const requireOrgAdmin = (req, res, next) => {
+  if (!requireAdminApis(res)) return undefined;
+  if (req.user.role !== 'org_admin') return res.status(403).json({ success: false, code: 'ORG_ADMIN_ONLY', error: 'Institution admins only' });
+  return next();
+};
+app.get('/api/org/overview', requireOrgAdmin, async (req, res) => {
+  try { return res.json({ success: true, ...(await orgAdmin.orgOverview(req.user)) }); }
+  catch (err) { return sendAdminError(res, err, 'Loading your organisation'); }
+});
+app.get('/api/org/counsellors', requireOrgAdmin, async (req, res) => {
+  try { return res.json({ success: true, counsellors: await orgAdmin.orgCounsellors(req.user) }); }
+  catch (err) { return sendAdminError(res, err, 'Loading counsellors'); }
+});
+app.post('/api/org/counsellors/:uid/decision', requireOrgAdmin, async (req, res) => {
+  if (!isDocId(req.params.uid)) return res.status(400).json({ success: false, code: 'INVALID_REQUEST', error: 'Bad user id' });
+  try { return res.json({ success: true, ...(await orgAdmin.decideOrgCounsellor(req.user, req.params.uid, asBool(req.body?.approve))) }); }
+  catch (err) { return sendAdminError(res, err, 'Updating the counsellor'); }
+});
+app.get('/api/org/invites', requireOrgAdmin, async (req, res) => {
+  try { return res.json({ success: true, invites: await orgAdmin.listOrgInvites(req.user) }); }
+  catch (err) { return sendAdminError(res, err, 'Loading invite codes'); }
+});
+app.post('/api/org/invites', requireOrgAdmin, async (req, res) => {
+  const maxUses = Number(req.body?.maxUses) || 0;
+  const days = req.body?.days !== undefined ? Number(req.body.days) : 30;
+  try { return res.json({ success: true, ...(await orgAdmin.createOrgInvite(req.user, { maxUses, days })) }); }
+  catch (err) { return sendAdminError(res, err, 'Creating an invite code'); }
+});
+
 app.get('/api/admin/overview', requireAdmin, async (req, res) => {
   try { return res.json({ success: true, ...(await admin.analytics({ weeks: 8 })) }); }
   catch (err) { return sendAdminError(res, err, 'Loading analytics'); }

@@ -57,9 +57,9 @@ function AuthPage() {
     try {
       await requestRole(user, userType, inviteCode.trim() || null);
     } catch (err) {
-      // An admin has no role button; signing in with Patient/Doctor selected is a ROLE_CONFLICT
-      // against the existing admin claim. Let them through to the admin panel (step 5.3).
-      if (err.code === 'ROLE_CONFLICT' && err.role === 'admin') {
+      // Admins and institution admins have no role button; signing in with Patient/Doctor selected
+      // is a ROLE_CONFLICT against their existing claim. Let them through to their panel (5.3, 5.4).
+      if (err.code === 'ROLE_CONFLICT' && (err.role === 'admin' || err.role === 'org_admin')) {
         await saveUserProfile(user);
         window.location.reload();
         return;
