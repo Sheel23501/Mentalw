@@ -7,7 +7,7 @@ Kept up to date one plan step at a time. See `../Downloads/TruCare_Phase_Plan/` 
 What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB single JS chunk), `npm run dev` (serves on :5173, proxies `/api` to :4000), `node server.js` with no Twilio env (starts fine on :4000 and serves `dist/`), `npm run lint`.
 
 ### Broken or not working
-- **Sign-in is impossible until a key is supplied**: as of step 0.3 `src/config/firebase.js` reads `VITE_FIREBASE_*` from env (see `.env.example`) and warns in the console when the key is missing. The Dockerfile does not yet pass `VITE_FIREBASE_*` as build args; add them when the Dockerfile is reworked (1.1/1.4).
+- **Sign-in is impossible until a key is supplied**: as of step 0.3 `src/config/firebase.js` reads `VITE_FIREBASE_*` from env (see `.env.example`) and warns in the console when the key is missing. Since step 1.4 the Dockerfile accepts `VITE_FIREBASE_*` and `VITE_API_BASE_URL` as build args.
 - **Assessment chart always empty**: `AssessmentProgress.jsx` reads `users/{uid}/testResults` (PHQ-9/GAD-7) which nothing writes; the test writes `mental_health_test_results`.
 - **`src/pages/Dashboard/PatientHistoryPage.jsx`** has a wrong import path (`../services/firestore`); it is not imported anywhere so the build passes. Dead file.
 - **Placeholder pages still routed**: `/dashboard/chat` → `ChatPage.jsx` stub. `TestPage.jsx`, `Login`/`Signup` placeholders in `App.jsx` are unused.
@@ -24,11 +24,12 @@ What was run: `npm install` (592 packages), `npm run build` (passes, 1.02 MB sin
 - Real keys existed in git history and were scrubbed in step 1.1, but the repo was public, so they must still be **rotated** (Google API keys for Firebase and Gemini, Twilio Account SID and Auth Token).
 - Roles are chosen and written by the browser; `AuthContext` trusts the Firestore field.
 - No `firestore.rules` / `firebase.json` in the repo.
-- Gemini key shipped in the bundle; Gemini safety settings all `BLOCK_NONE`.
+- ~~Gemini key shipped in the bundle; Gemini safety settings all `BLOCK_NONE`.~~ Fixed in step 1.4: Gemini runs in `server/ai.js` with `GEMINI_API_KEY`, default safety settings.
+- **AI chat is untested with a live key** since the 1.4 move: the routes were verified with the no-key error path (503) and a stubbed Gemini response only. First thing to test by hand once a (rotated) `GEMINI_API_KEY` is in the server `.env`.
 - All `/api/*` routes and Socket.IO `user:register` are unauthenticated.
 
 ### Lint baseline
-`npm run lint`: 1013 problems repo-wide at baseline, of which 283 were in `src/` + `server.js` (249 after step 1.2) (141 `react/prop-types`, 99 `no-unused-vars`, 21 `no-undef`). The `no-undef` ones are `process` in `server.js`: the ESLint config applies browser globals to Node files. The rest come from JS inside `cv/.venv_py311`. Not blocking; `cv/` goes away in 1.1.
+`npm run lint`: 1013 problems repo-wide at baseline, of which 283 were in `src/` + `server.js` (249 after step 1.2, 240 after step 1.4) (141 `react/prop-types`, 99 `no-unused-vars`, 21 `no-undef`). The `no-undef` ones were `process` in `server.js`; since 1.4 `eslint.config.js` gives `server.js` and `server/**` Node globals. The rest come from JS inside `cv/.venv_py311`. Not blocking; `cv/` goes away in 1.1.
 
 ### npm audit baseline
 36 vulnerabilities (4 critical, 21 high). Direct deps flagged: `vite`, `react-router-dom`, `postcss`, plus `multer` 1.x (deprecated). Address with the dependency work in Phase 1, not now.
@@ -43,6 +44,7 @@ History was rewritten with `git filter-repo` and force-pushed to all branches on
 ## Waiting on the team
 - **Firebase web API key** for project `trucare-76365` (and confirm the key is HTTP-referrer restricted). Until then nobody can sign in locally.
 - **Rotate credentials** found in git history: Gemini API key, Hugging Face token, Twilio Account SID / Auth Token / API key, Google OAuth client secret.
-- **Is the GitHub repo (`Sheel23501/Mentalw`) public?** Decides whether step 1.1 must include a git history rewrite.
+- ~~Is the GitHub repo public?~~ Yes; history rewritten in 1.1.
+- **A new `GEMINI_API_KEY`** (server-side only, in `.env`) so AI chat and the doctor's session analysis can be tested end to end after step 1.4.
 - **NGO prototype `trucare-ngo-frontend.zip`**: not found on this machine; blocks all of Phases 6–9.
 - **Decisions** (see AUDIT_REPORT.md §8): add email+password auth for 3.1; add PHQ-9/GAD-7 or keep the custom test (4.5); keep Twilio Video routes at all.

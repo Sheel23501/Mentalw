@@ -141,9 +141,9 @@ the presentation is worrying you?
 - `src/index.css` - Added animations
 
 ### API Configuration
-- **Model**: Gemini 2.0 Flash
-- **API Key**: 
-- **Endpoint**: https://generativelanguage.googleapis.com/v1/models/gemini-2.0-flash:generateContent
+- **Model**: Gemini 2.5 Flash (override with `GEMINI_MODEL`)
+- **API Key**: server-side only, `GEMINI_API_KEY` in the server's `.env` (never in the browser bundle)
+- **Endpoints**: `POST /api/ai/chat` and `POST /api/ai/analyze` on the Node server (`server/ai.js`)
 - **Response Time**: 1-3 seconds average
 
 ---

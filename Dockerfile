@@ -18,13 +18,27 @@ RUN npm ci
 # Copy the rest of the source code
 COPY . .
 
-# Build args for Vite env vars (injected at build time)
-ARG VITE_GEMINI_API_KEY=""
+# Build args for Vite env vars (injected at build time; none of these are secrets)
 ARG VITE_API_BASE_URL=""
+ARG VITE_FIREBASE_API_KEY=""
+ARG VITE_FIREBASE_AUTH_DOMAIN=""
+ARG VITE_FIREBASE_PROJECT_ID=""
+ARG VITE_FIREBASE_STORAGE_BUCKET=""
+ARG VITE_FIREBASE_MESSAGING_SENDER_ID=""
+ARG VITE_FIREBASE_APP_ID=""
+ARG VITE_FIREBASE_MEASUREMENT_ID=""
+ARG VITE_FIREBASE_DATABASE_URL=""
 
 # Vite needs VITE_ prefixed env vars available during build
-ENV VITE_GEMINI_API_KEY=$VITE_GEMINI_API_KEY
-ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
+    VITE_FIREBASE_API_KEY=$VITE_FIREBASE_API_KEY \
+    VITE_FIREBASE_AUTH_DOMAIN=$VITE_FIREBASE_AUTH_DOMAIN \
+    VITE_FIREBASE_PROJECT_ID=$VITE_FIREBASE_PROJECT_ID \
+    VITE_FIREBASE_STORAGE_BUCKET=$VITE_FIREBASE_STORAGE_BUCKET \
+    VITE_FIREBASE_MESSAGING_SENDER_ID=$VITE_FIREBASE_MESSAGING_SENDER_ID \
+    VITE_FIREBASE_APP_ID=$VITE_FIREBASE_APP_ID \
+    VITE_FIREBASE_MEASUREMENT_ID=$VITE_FIREBASE_MEASUREMENT_ID \
+    VITE_FIREBASE_DATABASE_URL=$VITE_FIREBASE_DATABASE_URL
 
 # Build the React frontend
 RUN npm run build
@@ -44,6 +58,8 @@ COPY --from=builder /app/dist ./dist
 
 # Copy backend server and supporting files
 COPY server.js ./
+COPY server ./server
+COPY src/config/helplines.js ./src/config/helplines.js
 COPY public ./public
 
 # Environment variables (override at runtime with -e or .env)

@@ -8,7 +8,12 @@
  * Together they form the RAG knowledge base for the AI companion.
  */
 
-import intentsData from './intents.json';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const intentsData = JSON.parse(fs.readFileSync(path.join(__dirname, 'intents.json'), 'utf8'));
 
 // ============== MAP KAGGLE TAGS TO EMOTION CATEGORIES ==============
 const TAG_TO_EMOTION = {

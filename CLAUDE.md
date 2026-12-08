@@ -6,7 +6,7 @@ Existing app being upgraded phase by phase. Do not rebuild working features. Fol
 - Frontend: React 18, Vite 6, Tailwind 3 (dashboards still use inline styles), react-router 7, react-icons, recharts.
 - Backend: `server.js` — Express 5 + Socket.IO 4 on port 4000. Serves `dist/` in production. WebRTC signalling, emotion/AI proxies, Twilio token routes.
 - Firebase 11: Auth (Google, phone OTP), Firestore, Storage. Project `trucare-76365`. Config in `src/config/firebase.js`.
-- AI: Gemini 2.5 Flash via `src/services/gemini.js` (being moved server-side in step 1.4).
+- AI: Gemini 2.5 Flash, server-side in `server/ai.js` behind `POST /api/ai/chat` and `/api/ai/analyze` (`GEMINI_API_KEY`). `src/services/gemini.js` is a thin client wrapper. Prompts, tips and the RAG dataset (`server/mentalHealthDataset.js`, `server/intents.json`) live on the server.
 - Emotion detection: text only, via `/api/emotion/text` (Hugging Face proxy; becomes the Phase 2 service). Facial and vocal detection were removed in step 1.2.
 
 ## Run

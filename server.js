@@ -10,6 +10,7 @@ import path from 'path';
 import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
+import { chatWithCompanion, analyzeChatSession, isConfigured as isGeminiConfigured, GeminiError } from './server/ai.js';
 
 // Load environment variables
 dotenv.config(); // loads .env by default
@@ -582,7 +583,10 @@ httpServer.listen(PORT, () => {
   console.log('  POST /api/twilio/rooms - List active rooms');
   console.log('  GET /api/twilio/rooms/:roomSid/participants - List room participants');
   console.log('  POST /api/emotion/text - Analyze emotions from text (Hugging Face)');
+  console.log('  POST /api/ai/chat - AI companion reply (Gemini, server-side)');
+  console.log('  POST /api/ai/analyze - Session summary (Gemini, server-side)');
   console.log('  POST /api/hf/chat - Hugging Face Router (OpenAI-compatible) chat completions');
+  console.log(isGeminiConfigured() ? '🤖 Gemini: configured' : '⚠️  Gemini: GEMINI_API_KEY not set — /api/ai/* will return 503');
   if (HF_TOKEN) {
     console.log(`HF text model: ${HF_TEXT_MODEL}`);
   }
@@ -627,6 +631,69 @@ app.post('/api/emotion/text', async (req, res) => {
   } catch (error) {
     console.error('Error in /api/emotion/text:', error);
     res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/ai/chat
+ * Body: { messages: [{ role: 'user'|'assistant', content }], options?: { skipEmotionAnalysis } }
+ * Companion reply from Gemini with per-message emotion/stress/risk (server/ai.js).
+ */
+const MAX_AI_MESSAGES = 60;
+const MAX_AI_CHARS = 4000;
+
+const validateChatMessages = (messages) => {
+  if (!Array.isArray(messages) || messages.length === 0) return 'messages array is required';
+  if (messages.length > MAX_AI_MESSAGES) return `at most ${MAX_AI_MESSAGES} messages per request`;
+  for (const m of messages) {
+    if (!m || typeof m.content !== 'string' || !['user', 'assistant'].includes(m.role)) {
+      return 'each message needs role (user|assistant) and string content';
+    }
+    if (m.content.length > MAX_AI_CHARS) return `message content over ${MAX_AI_CHARS} characters`;
+  }
+  return null;
+};
+
+const sendAiError = (res, error) => {
+  if (error instanceof GeminiError) {
+    return res.status(error.status).json({ success: false, error: error.message });
+  }
+  console.error('AI route error:', error);
+  return res.status(500).json({ success: false, error: 'AI request failed' });
+};
+
+app.post('/api/ai/chat', async (req, res) => {
+  const { messages, options = {} } = req.body || {};
+  const problem = validateChatMessages(messages);
+  if (problem) return res.status(400).json({ success: false, error: problem });
+  if (!isGeminiConfigured()) return res.status(503).json({ success: false, error: 'AI is not configured on the server (GEMINI_API_KEY missing)' });
+  try {
+    const result = await chatWithCompanion(
+      messages.map((m) => ({ role: m.role, content: m.content })),
+      { skipEmotionAnalysis: Boolean(options.skipEmotionAnalysis) }
+    );
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    return sendAiError(res, error);
+  }
+});
+
+/**
+ * POST /api/ai/analyze
+ * Body: { messages: [{ senderRole: 'doctor'|'patient', text }] }
+ * Whole-session clinical summary for the counsellor's record.
+ */
+app.post('/api/ai/analyze', async (req, res) => {
+  const { messages } = req.body || {};
+  if (!Array.isArray(messages) || messages.length === 0) return res.status(400).json({ success: false, error: 'messages array is required' });
+  if (messages.length > 500) return res.status(400).json({ success: false, error: 'at most 500 messages per request' });
+  if (!messages.every((m) => m && typeof m.text === 'string')) return res.status(400).json({ success: false, error: 'each message needs string text' });
+  if (!isGeminiConfigured()) return res.status(503).json({ success: false, error: 'AI is not configured on the server (GEMINI_API_KEY missing)' });
+  try {
+    const analysis = await analyzeChatSession(messages.map((m) => ({ senderRole: m.senderRole, text: m.text })));
+    return res.json({ success: true, analysis });
+  } catch (error) {
+    return sendAiError(res, error);
   }
 });
 
