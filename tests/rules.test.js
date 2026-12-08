@@ -36,6 +36,7 @@ const doctorB = () => as(DOCTOR_B, 'doctor');
 const admin = () => as(ADMIN, 'admin');
 const noRole = () => as(NO_ROLE);
 const signedOut = () => env.unauthenticatedContext().firestore();
+const withToken = (uid, claims) => env.authenticatedContext(uid, claims).firestore();
 
 before(async () => {
   env = await initializeTestEnvironment({
@@ -211,6 +212,18 @@ describe('risk alerts (step 2.5)', () => {
     await assertFails(doctorA().collection('alerts').add({ patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'open' }));
     await assertFails(doctorA().doc('alerts/al1').delete());
     await assertFails(admin().doc('alerts/al1').delete());
+  });
+});
+
+describe('booking needs a verified email (step 3.1)', () => {
+  const appt = { patientId: PATIENT_A, doctorId: DOCTOR_A, status: 'Scheduled' };
+  test('an email+password account cannot book until its email is verified', async () => {
+    await assertFails(withToken(PATIENT_A, { role: 'patient', email_verified: false, firebase: { sign_in_provider: 'password' } }).collection('scheduledChats').add(appt));
+    await assertSucceeds(withToken(PATIENT_A, { role: 'patient', email_verified: true, firebase: { sign_in_provider: 'password' } }).collection('scheduledChats').add(appt));
+  });
+  test('Google and phone accounts book as before', async () => {
+    await assertSucceeds(withToken(PATIENT_A, { role: 'patient', email_verified: true, firebase: { sign_in_provider: 'google.com' } }).collection('scheduledChats').add(appt));
+    await assertSucceeds(withToken(PATIENT_A, { role: 'patient', firebase: { sign_in_provider: 'phone' } }).collection('scheduledChats').add(appt));
   });
 });
 

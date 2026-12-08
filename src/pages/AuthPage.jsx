@@ -6,10 +6,14 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
+  sendEmailVerification,
 } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
-import { FaUserMd, FaUser, FaGoogle, FaPhone } from 'react-icons/fa';
+import { FaUserMd, FaUser, FaGoogle, FaPhone, FaEnvelope } from 'react-icons/fa';
 import { db } from '../config/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { storage } from '../config/firebase';
@@ -18,7 +22,14 @@ import { saveUserProfile } from '../services/firestore';
 import { requestRole } from '../services/roles.js';
 
 function AuthPage() {
-  const [method, setMethod] = useState('phone');
+  const [method, setMethod] = useState('email');
+  // Email + password (step 3.1): 'signin' | 'signup' | 'reset'
+  const [emailMode, setEmailMode] = useState('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
   const [userType, setUserType] = useState('patient');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState('');
@@ -141,6 +152,69 @@ function AuthPage() {
     }
   };
 
+  // ---------- email + password (step 3.1) ----------
+  const AUTH_ERRORS = {
+    'auth/email-already-in-use': 'An account with this email already exists. Sign in instead, or reset your password.',
+    'auth/invalid-email': 'Please enter a valid email address.',
+    'auth/weak-password': 'Please choose a password of at least 8 characters.',
+    'auth/invalid-credential': 'Email or password is incorrect.',
+    'auth/wrong-password': 'Email or password is incorrect.',
+    'auth/user-not-found': 'Email or password is incorrect.',
+    'auth/too-many-requests': 'Too many attempts. Please wait a few minutes and try again.',
+    'auth/operation-not-allowed': 'Email sign-in is not enabled yet. Please use Google for now.',
+  };
+  const authMessage = (err) => AUTH_ERRORS[err?.code] || err?.message || 'Something went wrong. Please try again.';
+
+  const switchEmailMode = (mode) => {
+    setEmailMode(mode);
+    setError(null);
+    setInfo(null);
+  };
+
+  const handleEmailAuth = async (e) => {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+    if (emailMode === 'reset') {
+      setBusy(true);
+      try {
+        await sendPasswordResetEmail(auth, email.trim());
+        setInfo('If an account exists for this email, a password reset link is on its way. Check your inbox and spam folder.');
+      } catch (err) {
+        // Don't reveal whether the account exists
+        if (err.code === 'auth/user-not-found') setInfo('If an account exists for this email, a password reset link is on its way. Check your inbox and spam folder.');
+        else setError(authMessage(err));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (emailMode === 'signup') {
+      if (password.length < 8) return setError('Please choose a password of at least 8 characters.');
+      if (password !== confirmPassword) return setError('The passwords do not match.');
+    }
+    setBusy(true);
+    try {
+      if (emailMode === 'signup') {
+        const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        try {
+          await sendEmailVerification(user);
+        } catch (err) {
+          console.warn('Verification email not sent:', err.code || err.message); // can be resent from the dashboard
+        }
+        await finishSignIn(user);
+      } else {
+        const { user } = await signInWithEmailAndPassword(auth, email.trim(), password);
+        await finishSignIn(user);
+      }
+    } catch (err) {
+      setError(authMessage(err));
+      console.error('Email auth error:', err.code || err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Update user type selection handler
   const handleUserTypeChange = (type) => {
     setUserType(type);
@@ -215,6 +289,81 @@ function AuthPage() {
               <span className="px-2 bg-white text-gray-500">or</span>
             </div>
           </div>
+
+          {/* Email or phone */}
+          <div className="grid grid-cols-2 gap-2">
+            {[{ id: 'email', label: 'Email', icon: <FaEnvelope /> }, { id: 'phone', label: 'Phone', icon: <FaPhone /> }].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => { setMethod(m.id); setError(null); setInfo(null); }}
+                className={`flex items-center justify-center space-x-2 py-2 px-3 rounded-xl text-sm font-medium transition-all duration-200 ${
+                  method === m.id ? 'bg-green-50 text-green-700 border-2 border-green-500' : 'bg-gray-50 text-gray-600 border-2 border-transparent hover:bg-gray-100'
+                }`}
+              >
+                {m.icon}
+                <span>{m.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {method === 'email' && (
+            <form onSubmit={handleEmailAuth} className="space-y-4">
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                className="block w-full px-3 py-3 border-2 border-gray-200 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500"
+                placeholder="Email address"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              {emailMode !== 'reset' && (
+                <input
+                  type="password"
+                  required
+                  autoComplete={emailMode === 'signup' ? 'new-password' : 'current-password'}
+                  className="block w-full px-3 py-3 border-2 border-gray-200 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500"
+                  placeholder={emailMode === 'signup' ? 'Password (at least 8 characters)' : 'Password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              )}
+              {emailMode === 'signup' && (
+                <input
+                  type="password"
+                  required
+                  autoComplete="new-password"
+                  className="block w-full px-3 py-3 border-2 border-gray-200 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500"
+                  placeholder="Confirm password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              )}
+
+              {error && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
+              {info && <p className="text-sm text-green-700 bg-green-50 p-3 rounded-lg">{info}</p>}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full flex items-center justify-center space-x-2 py-3 px-4 rounded-xl text-sm font-medium text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all duration-200 disabled:opacity-60"
+              >
+                {busy ? 'Please wait…' : emailMode === 'signup' ? 'Create account' : emailMode === 'reset' ? 'Send reset link' : 'Sign in'}
+              </button>
+
+              <div className="flex items-center justify-between text-sm">
+                {emailMode === 'signin' ? (
+                  <>
+                    <button type="button" onClick={() => switchEmailMode('reset')} className="text-green-700 hover:underline">Forgot password?</button>
+                    <button type="button" onClick={() => switchEmailMode('signup')} className="text-green-700 hover:underline">Create an account</button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => switchEmailMode('signin')} className="text-green-700 hover:underline">Back to sign in</button>
+                )}
+              </div>
+            </form>
+          )}
 
           {method === 'phone' && (
             <>

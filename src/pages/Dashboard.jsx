@@ -10,6 +10,8 @@ import MentalHealthTest from './Dashboard/MentalHealthTest.jsx';
 import { useSocket } from '../contexts/SocketContext';
 import { scoreChatMessage } from '../services/emotion';
 import CrisisBanner from '../components/dashboard/CrisisBanner.jsx';
+import EmailVerificationBanner from '../components/dashboard/EmailVerificationBanner.jsx';
+import { needsEmailVerification } from '../services/verification';
 
 // ─── Left Sidebar ────────────────────────────────────────────────────────────
 const PatientSidebar = ({ activeTab, setActiveTab, patientName, patientPhoto, onLogout }) => {
@@ -815,7 +817,15 @@ const Dashboard = () => {
     }
   };
 
+  // Step 3.1: email+password users must verify their email before booking
+  const [mustVerifyEmail, setMustVerifyEmail] = useState(() => needsEmailVerification());
+
   const handleScheduleChat = (doctor) => {
+    if (needsEmailVerification()) {
+      setMustVerifyEmail(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setSelectedDoctor(doctor);
     setShowScheduleModal(true);
   };
@@ -1002,6 +1012,9 @@ const Dashboard = () => {
 
         {/* Tab content */}
         <div style={{ padding: '32px 40px' }}>
+          {mustVerifyEmail && (
+            <EmailVerificationBanner email={currentUser?.email} onVerified={() => setMustVerifyEmail(false)} />
+          )}
           {activeTab === 'overview' && (
             <OverviewTab
               currentUser={currentUser}
