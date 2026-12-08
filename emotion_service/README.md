@@ -80,8 +80,24 @@ warm-up inference, so the first real request is fast (~30 ms on an M-series CPU,
 
 ```bash
 cd emotion_service
-~/.venvs/trucare-emotion/bin/python -m pytest      # 67 tests; the real-model ones skip if the model isn't cached
+~/.venvs/trucare-emotion/bin/python -m pytest      # 68 tests; the real-model ones skip if the model isn't cached
 ```
+
+## Evaluation (step 2.6)
+
+`eval/messages.csv` holds 150 labelled messages (English 60, Hinglish 45, Hindi 45; low/medium/high
+equal per language, with idioms, keyword exclusions and negation as hard cases). The labels are a
+developer draft, not clinically reviewed.
+
+```bash
+cd emotion_service
+~/.venvs/trucare-emotion/bin/python eval/eval.py                              # in-process, writes eval/results.md
+~/.venvs/trucare-emotion/bin/python eval/eval.py --url http://127.0.0.1:8001  # against a running service
+```
+
+It prints accuracy, high-risk recall/precision, under- and over-triage, confusion matrices (overall
+and per language), median and p95 latency, and every misclassified message. `eval/` is left out of
+the Docker image.
 
 ## Docker
 
